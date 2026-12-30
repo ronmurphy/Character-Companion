@@ -9,7 +9,7 @@ const OppCard := preload("res://ui/opp_card.gd")
 const LevelUp := preload("res://core/level_up.gd")
 const LevelWin := preload("res://ui/level_up.gd")
 const Build := preload("res://core/build_plan.gd")
-const DUET := 135
+const DUET := 155
 
 func _run() -> void:
 	out = OS.get_cmdline_user_args()[0] if OS.get_cmdline_user_args().size() else "/tmp"
@@ -27,7 +27,10 @@ func _run() -> void:
 	_small()
 	for y in ["2014", "2024"]:
 		_late_sub(y)
+		_late_hunter(y)
+	_late_dragon()
 	await _late_window()
+	await _late_asked()
 	_slots_half()
 	_pdf_often()
 	_gift()
@@ -88,6 +91,11 @@ func _loose(y: String) -> void:
 	its["reacts"] = true
 	_my_tok().merge({"c": 8, "r": 5}, true)
 	ok(y + ": …ridden, it's not the steed that's asked", not left.call().any(func(x): return x[0] == "sd1"), left.call())
+	var own_ = _my_tok().get("owner")
+	_my_tok().erase("owner")
+	ok(y + ": …nor when the rider's token only says it's mine (the host's own)", _my_tok().get("me") == true and not Opp.loose(me.maps[0].tokens, its, net.my_id()) and not left.call().any(func(x): return x[0] == "sd1"), [_my_tok(), left.call()])
+	if own_ != null:
+		_my_tok()["owner"] = own_
 	_my_tok().merge({"c": 2, "r": 5}, true)
 	its["hp"] = 0
 	ok(y + ": …nor at 0 hit points", left.call().is_empty())
@@ -95,6 +103,8 @@ func _loose(y: String) -> void:
 	its.erase("reacts")
 	net.summon_put("sd1", "Steed", 8, 5, "", {"steed": true, "art": "warhorse", "hp": 25, "hp_max": 25, "ac": 12})
 	ok(y + ": …put on the map by this app: it can be asked", _its_tok().get("reacts") == true, _its_tok())
+	var told: Array = Array(str(load("res://core/dm_tools.gd").table_text(me)).split("\n")).filter(func(l): return "- Steed at" in l)
+	ok(y + ": …the DM's wizard reads its AC", told.size() == 1 and "AC 12" in told[0], told)
 	# The player's card. Their own reaction is another matter.
 	var q := {"id": "o1", "mover": "Wolf", "mover_id": "w1", "foe": "Steed", "foe_id": "sd1", "from_dev": "dmdev", "at": [9, 5]}
 	net.reaction_used = true
@@ -239,6 +249,64 @@ func _late_sub(y: String) -> void:
 		if rec.has("sub_set"):  # (2014's clerics, sorcerers and warlocks have theirs from the start)
 			ok("%s %s: …and that level taken back, it's asked again" % [y, cn], late.classes[0].subclass == null and LevelUp.plan(late, 0).choose_sub.size() > 0 and not late.features.any(func(f): return str(f.source).begins_with(str(rec.sub_set))), late.classes)
 
+# Hunter picked at 5, or at 11: what it asks from the levels before is filed with that level, so it goes with it (the review, 2026-12-30).
+func _late_hunter(y: String) -> void:
+	var due := func(c: Dictionary) -> Array: return Maker.hunter_due(c).map(func(d): return "%s %d" % [d.name, d.lv])
+	var has_ := func(c: Dictionary, n: String) -> bool: return c.features.any(func(f): return str(f.name) == n)
+	var ch := _levelled(y, "Ranger", 5, 5)
+	ok(y + " Ranger 5, Hunter picked now: Hunter's Prey is still to ask", due.call(ch) == ["Hunter's Prey 3"], due.call(ch))
+	Maker.hunter_take(ch, Maker.hunter_due(ch)[0], "Colossus Slayer")
+	ok(y + ": …Colossus Slayer, filed with level 5, whose picks stay its own", has_.call(ch, "Colossus Slayer") and due.call(ch).is_empty() and ch.levelUps[-1].features.any(func(f): return str(f.name) == "Colossus Slayer") and not ch.levelUps.any(func(r): return U.dg(r, "picks").has("hunter")), ch.levelUps.map(func(r): return [r.to, U.dg(r, "picks")]))
+	LevelUp.undo(ch, 0)
+	ok(y + ": …that level taken back, it's gone", int(ch.classes[0].level) == 4 and not has_.call(ch, "Colossus Slayer"), ch.features.map(func(f): return f.name))
+	LevelUp.apply(ch, 0, {"die": 6, "how": "avg", "text": "", "sub": "Hunter"})
+	ok(y + ": …picked again, it's asked again", due.call(ch) == ["Hunter's Prey 3"], due.call(ch))
+	ch = _levelled(y, "Ranger", 3, 3)  # (as one from before the app asked)
+	for l in [ch.features, ch.levelUps[-1].features]:
+		for f in l.filter(func(f): return Maker.HUNTER[y][3].has(str(f.name))):
+			l.erase(f)
+	var d: Array = Maker.hunter_due(ch)
+	if d.size():
+		Maker.hunter_take(ch, d[0], "Colossus Slayer")
+	ok(y + ": picked at its own level, it's that level's", U.dg(ch.levelUps[-1], "picks").get("hunter", []).size() == 1 and int(ch.levelUps[-1].to) == 3 and due.call(ch).is_empty(), [d, ch.levelUps[-1].get("picks")])
+
+# A 2014 sorcerer joined at 1 with no origin, Draconic picked at 2: the same for Dragon Ancestor.
+func _late_dragon() -> void:
+	var ch := _levelled("2014", "Fighter", 3, 3)
+	LevelUp.apply(ch, 0, {"die": 4, "how": "avg", "text": "", "join": "Sorcerer"})
+	var p := LevelUp.plan(ch, 1)
+	LevelUp.apply(ch, 1, {"die": 4, "how": "avg", "text": "", "sub": str(p.choose_sub[0].name) if p.choose_sub.size() else ""})
+	var due: Array = Maker.hunter_due(ch)
+	ok("a sorcerer 2, Draconic picked now: which dragon is still to ask", due.size() == 1 and due[0].name == "Dragon Ancestor" and int(ch.classes[1].level) == 2, [p.choose_sub, due, ch.classes])
+	if due.size():
+		Maker.hunter_take(ch, due[0], "White")
+	var on: bool = ch.features.any(func(f): return str(f.name).begins_with("Dragon Ancestor: "))
+	LevelUp.undo(ch, 1)
+	ok("…White, and gone with that level", on and not ch.features.any(func(f): return str(f.name).begins_with("Dragon Ancestor: ")), ch.features.map(func(f): return f.name))
+
+# In the level-up window: asked as it closes, not when the sheet is next opened.
+func _late_asked() -> void:
+	var ch := _levelled("2014", "Ranger", 99, 4)
+	var sh := _sheet_for(ch)
+	await _frames(6)
+	sh._hunter_later[str(ch.get("id", ""))] = true  # (closed once before)
+	LevelWin.open_level(sh, 0)
+	await _frames()
+	for n in ["Sub_Hunter", "HpAvg", "LevelUpDo"]:
+		tap(root.find_child(n, true, false))
+		await _frames()
+	await _frames(4)
+	var said := _said_in(sh)
+	ok("Hunter picked at 5: Hunter's Prey is asked as the window closes", str(ch.classes[0].subclass) == "Hunter" and "Hunter's Prey · which one?" in said and "It comes with your subclass, from level 3." in said, [ch.classes, said.right(500)])
+	for l in _labels(sh):
+		if str(l.text) == "Horde Breaker":
+			_press_up(l)
+			break
+	await _frames(4)
+	ok("…answered: on the sheet", ch.features.any(func(f): return str(f.name) == "Horde Breaker") and Maker.hunter_due(ch).is_empty(), ch.features.map(func(f): return f.name))
+	sh.queue_free()
+	await _frames()
+
 func _said_in(n: Node) -> String:
 	return " | ".join(_labels(n).map(func(l): return str(l.text)))
 
@@ -359,6 +427,18 @@ func _pdf_often() -> void:
 	var n := Pdf.spell_uses(old, untold)
 	ok("2014 PDF: Infernal Legacy once a long rest, one by its own words once a short one; what nobody says stays at will, and is said", n == 2 and old.spells.map(func(x): return x.uses.reset if x.uses is Dictionary else null) == ["long", "short", null, null] and untold == ["Bane"], [n, old.spells, untold])
 	ok("…Hellish Rebuke at level 2", Play.cast(old, 0) == 2 and Play.cast(old, 0) == -1)
+	# A 2014 feat whose words let slots cast it too (the review, 2026-12-30), and one's that only speak of slots.
+	var feat := hero("Sorcerer", 5, [], "2014")
+	feat.meta["source"] = "dndbeyond-pdf"
+	feat.features = [say.call("Fey Gift", "feat", "You learn the misty step spell. You can cast it without expending a spell slot. Once you cast it in this way, you can't do so again until you finish a long rest: you regain the ability to do so when you finish a long rest. You can also cast these spells using spell slots you have of the appropriate level."),
+		say.call("Shy Gift", "feat", "You can cast the bless spell without using spell slots. You regain the ability to do so when you finish a long rest.")]
+	feat.spells = [row.call("Misty Step", "Fey Gift", 2), row.call("Bless", "Shy Gift")]
+	feat.spellSlots = {"pact": null, "standard": [{"level": 1, "max": 4, "used": 0}, {"level": 2, "max": 1, "used": 0}]}
+	Pdf.spell_uses(feat)
+	got = [Play.cast(feat, 0), Play.cast(feat, 0), Play.cast(feat, 0)]
+	ok("2014 PDF: a feat's Misty Step free, then with a slot, as its words say", got == [2, 2, -1] and int(feat.spellSlots.standard[1].used) == 1, [got, feat.spells[0].uses])
+	got = [Play.cast(feat, 1), Play.cast(feat, 1)]
+	ok("…one whose words don't: once, and no slot", got == [1, -1] and int(feat.spellSlots.standard[0].used) == 0, [got, feat.spells[1].uses])
 	var link := hero("Fighter", 5, [], "2014")
 	link.meta["source"] = "dndbeyond"
 	link.features = old.features

@@ -743,6 +743,8 @@ static func spell_uses(ch: Dictionary, untold := []) -> int:
 		sp["uses"] = {"max": 1, "used": 0, "reset": str(u.reset)}
 		if u.get("prof", false):
 			sp.uses.merge({"max": U.prof_bonus(load("res://core/rewards.gd").level_of(ch)), "maxFrom": "prof"}, true)  # (grows with them: FillIn.regrow)
+		if u.get("slots", false):
+			sp.uses["slots"] = true  # (core/play.gd slots_after_free)
 		if u.has("cast_at"):
 			sp["castAt"] = int(u.cast_at)
 		n += 1
@@ -762,7 +764,7 @@ static func _own_words(ch: Dictionary, source: String) -> String:
 				out.append(load("res://core/fill_in.gd").plain_text(str(x.get("description", ""))))
 	return " ".join(out) if out.size() else "-"
 
-# {reset ("": at will), prof, cast_at}, or {} when nothing says.
+# {reset ("": at will), prof, cast_at, slots: with spell slots too, by its words}, or {} when nothing says.
 static func _often(ch: Dictionary, spell: String, words: String) -> Dictionary:
 	for s in load("res://core/maker.gd").species(str(ch.meta.get("rules", "2014"))):
 		if not str(s.name).to_lower() in str(U.dg(ch, "identity").get("species", "")).to_lower():
@@ -775,10 +777,12 @@ static func _often(ch: Dictionary, spell: String, words: String) -> Dictionary:
 	if named.any(func(l): return "at will" in l):
 		return {"reset": ""}
 	var rest := RegEx.create_from_string("(?:once (?:per|a|each|every)|(?:regain|again)[^.]*?finish an?) (short or long|short|long|day)")
+	# (A 2014 feat's "You can also cast these spells using spell slots you have".)
+	var slots := RegEx.create_from_string("\\bcast [^.]*(?<!without )(?:using|with) (?:any |your )*spell slots").search(text) != null
 	for l in named + [text]:
 		var m := rest.search(l)
 		if m != null:
-			return {"reset": "short" if m.get_string(1).begins_with("short") else "long", "prof": "equal to your proficiency bonus" in l}
+			return {"reset": "short" if m.get_string(1).begins_with("short") else "long", "prof": "equal to your proficiency bonus" in l, "slots": slots}
 	return {}
 
 # Makes the engine's numbers the PDF's: picks the armour worn, then keeps what's left over as

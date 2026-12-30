@@ -1093,11 +1093,17 @@ static func _late_uses(ch: Dictionary, cls: Dictionary) -> int:
 	return n
 
 # What a level should have brought (got: a record as `_put` fills it), on the sheet now; kept in that level's own
-# record too, so taking the level back takes it along.
-static func _late(ch: Dictionary, cn: String, lv: int, got: Dictionary) -> void:
+# record too, so taking the level back takes it along. subs: it's the subclass's, so of the level that was picked at
+# when that came later (rec sub_since). Returns that record, {} for none.
+static func _late(ch: Dictionary, cn: String, lv: int, got: Dictionary, subs := false) -> Dictionary:
 	var rec := {}
 	for r in U.ag(ch, "levelUps"):
-		if str(r.get("class", "")) == cn and int(U.num(r.get("to"))) == lv:
+		if str(r.get("class", "")) != cn:
+			continue
+		var to := int(U.num(r.get("to")))
+		if to == lv and rec.is_empty():
+			rec = r
+		elif subs and str(r.get("sub_set", "")) != "" and int(U.num(r.get("sub_since", to))) <= lv and lv < to:
 			rec = r
 			break
 	for k in {"mods": "modifiers", "features": "features", "new_res": "resources"}:
@@ -1109,6 +1115,7 @@ static func _late(ch: Dictionary, cn: String, lv: int, got: Dictionary) -> void:
 				rec[k] = U.ag(rec, k) + [e.duplicate(true)]
 			var on: String = {"mods": "modifiers", "features": "features", "new_res": "resources"}[k]
 			ch[on] = U.ag(ch, on) + [e]
+	return rec
 
 # A 2014 draconic sorcerer's Dragon Ancestor (1), the one that fits what their Elemental Affinity deals.
 static func _dragons() -> Array:
@@ -1138,12 +1145,11 @@ static func hunter_due(ch: Dictionary) -> Array:
 static func hunter_take(ch: Dictionary, due: Dictionary, id: String) -> void:
 	var got := {"id": ""}
 	_choose(ch, got, {"key": due.key, "cn": due.cn, "from": due.from}, [id])
-	_late(ch, str(due.cn), int(due.lv), got)
-	for r in U.ag(ch, "levelUps"):
-		if str(r.get("class", "")) == str(due.cn) and int(U.num(r.get("to"))) == int(due.lv):
-			if not (r.get("picks") is Dictionary):
-				r["picks"] = {}
-			r.picks[due.key] = [id]
+	var rec := _late(ch, str(due.cn), int(due.lv), got, true)
+	if rec.size() and int(U.num(rec.get("to"))) == int(due.lv):  # (a later level's record has its own pick there)
+		if not (rec.get("picks") is Dictionary):
+			rec["picks"] = {}
+		rec.picks[due.key] = [id]
 
 # A 2024 Hunter's options: "Whenever you finish a Short or Long Rest, you can replace the chosen option with the other one":
 # [{name, now, from: {option: its words}}], one for each chosen. Asked as a rest ends (ui/sheet.gd _hunter_swap). [] for one

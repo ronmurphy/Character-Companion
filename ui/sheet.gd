@@ -155,17 +155,20 @@ func _ready() -> void:
 		_hunter_ask.call_deferred()
 
 # A Hunter made before the app asked their choices (core/maker.gd hunter_due): asked when the sheet opens, not in a
-# fight nor under the intro tour. Closed: the next time the app runs.
+# fight nor under the intro tour. Closed: the next time the app runs. after: a level was just taken (ui/level_up.gd), maybe
+# with a subclass picked late: what it brings from the levels before is asked at once.
 static var _hunter_later := {}  # by the character's id
 
-func _hunter_ask() -> void:
+func _hunter_ask(after := false) -> void:
 	var M = load("res://core/maker.gd")
 	var net = _table()
-	if not is_inside_tree() or _hunter_later.has(str(ch.get("id", ""))) or (net != null and net.in_fight()) or load("res://ui/tour.gd").running(get_tree()) != null:
+	if after:
+		_hunter_later.erase(str(ch.get("id", "")))
+	if not is_inside_tree() or _hunter_later.has(str(ch.get("id", ""))) or (net != null and net.in_fight() and not after) or load("res://ui/tour.gd").running(get_tree()) != null:
 		return
 	for due in M.hunter_due(ch):
 		var got := await _ask_type(str(due.name), due.from.map(func(e): return e.id), "", {}, "which one?",
-			"The app never asked this when you took the level.\n" + "\n".join(due.from.map(func(e): return "%s: %s" % [e.name, e.text])))
+			("It comes with your subclass, from level %d.\n" % int(due.lv) if after else "The app never asked this when you took the level.\n") + "\n".join(due.from.map(func(e): return "%s: %s" % [e.name, e.text])))
 		if not is_inside_tree():
 			return  # asked on the new one
 		if got == "":

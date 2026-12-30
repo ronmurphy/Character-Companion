@@ -109,7 +109,7 @@ static func table_text(ch: Dictionary) -> String:
 				bits.append("a player's")
 			elif not st.is_empty():
 				var mx := int(tk.get("hp_max", st.get("hp", 0)))
-				bits.append("%s, HP %d/%d, AC %s" % [str(st.get("name", art)), int(tk.get("hp", mx)), mx, str(st.get("ac", "?"))])
+				bits.append("%s, HP %d/%d, AC %s" % [str(st.get("name", art)), int(tk.get("hp", mx)), mx, str(tk.get("ac", st.get("ac", "?")))])
 				if int(tk.get("hp", mx)) <= 0:
 					bits.append("DOWN")
 			elif tk.has("hp"):

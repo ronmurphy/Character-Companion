@@ -1769,11 +1769,12 @@ static func free_words(fc: Dictionary) -> String:
 # 5.2: Favored Enemy's Hunter's Mark is always prepared; Magic Initiate, data/srd_classes.json: "You
 # can also cast the spell using any spell slots you have"; the species' spells say the same). 2014
 # keeps to its uses (SRD 5.1 says nothing of slots for them), but for one their class knows as well: a tiefling
-# warlock's own Hellish Rebuke, the free cast put on its row (core/maker.gd _give_spell). Never an item's spell: one of the app's
+# warlock's own Hellish Rebuke, the free cast put on its row (core/maker.gd _give_spell); or whose own words say slots do too
+# (uses.slots: a PDF's feat, core/import_pdf.gd _often). Never an item's spell: one of the app's
 # (item) or D&D Beyond's (its source is the item's name).
 static func slots_after_free(ch: Dictionary, sp: Dictionary) -> bool:
 	var known: bool = U.truthy(sp.get("usesSlot")) and (sp.get("readyBy") is Dictionary or sp.get("usesBy") is Dictionary)
-	return (known or _rules(ch) == "2024") and int(U.num(sp.get("level"))) > 0 and not (sp.get("item") is Dictionary) and not _ddb_item(ch, sp)
+	return (known or U.dg(sp, "uses").get("slots", false) == true or _rules(ch) == "2024") and int(U.num(sp.get("level"))) > 0 and not (sp.get("item") is Dictionary) and not _ddb_item(ch, sp)
 
 # The level a free cast of its own is at: the spell's, but a 2014 tiefling's Hellish Rebuke, "as a 2nd-level spell"
 # (Infernal Legacy), whoever's row it's on and wherever the sheet came from.

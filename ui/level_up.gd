@@ -1018,11 +1018,18 @@ func _apply(p: Dictionary) -> void:
 	s._toast("Level up", [["%s is level %d: %s %d" % [name, int(rec.total), str(rec["class"]), int(rec.to)], t.text], ["+%d hit points" % int(rec.hp_add), t.success]]
 		+ ([["%s instead of %s" % swapped, t.text]] if swapped.size() else [])
 		+ ([["Your build's spells: " + ", ".join(learned), t.text]] if learned.size() else []), str(int(rec.total)))
-	# Enough XP for one more: the next one now.
-	if LevelUp.due(ch) > 0:
+	# Enough XP for one more: the next one now. First what a subclass picked late still asks (a Hunter's Prey).
+	var more := LevelUp.due(ch) > 0
+	if more:
 		LevelUp.mark_asked(ch, LevelUp.due(ch))
-		var at := -1 if st.by_plan else (U.ag(ch, "classes").size() - 1 if str(st.join) != "" else int(st.ci))
-		(func(): open_level(s, at)).call_deferred()
+	var at := -1 if st.by_plan else (U.ag(ch, "classes").size() - 1 if str(st.join) != "" else int(st.ci))
+	_then.call_deferred(s, more, at)
+
+static func _then(sheet, more: bool, at: int) -> void:
+	if is_instance_valid(sheet) and sheet.has_method("_hunter_ask"):
+		await sheet._hunter_ask(true)
+	if more and is_instance_valid(sheet) and sheet.is_inside_tree():
+		open_level(sheet, at)
 
 # ---------- from the wizard (the user's pick C, 2026-12-12) ----------
 # What the free rules don't have at this level (a book subclass, a subclass or feat typed by name):

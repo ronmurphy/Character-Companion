@@ -78,9 +78,10 @@ static func reach(net, o: Dictionary, feet: int) -> int:
 
 # Another's steed (Find Steed) that nobody rides: a creature with a reaction of its own. A ridden one stands on its rider's
 # square, and has "only three action options". reacts: its player's app can answer for it (core/table_net.gd summon_put).
-static func loose(toks: Array, o: Dictionary) -> bool:
+# me: this device's id, whose own token may say only that it's mine.
+static func loose(toks: Array, o: Dictionary, me := "") -> bool:
 	return o.get("steed", false) == true and o.get("reacts", false) == true \
-		and not toks.any(func(x): return x is Dictionary and str(x.get("owner", "")) == str(o.get("of", "")) and x.get("c") == o.get("c") and x.get("r") == o.get("r"))
+		and not toks.any(func(x): return x is Dictionary and str(o.get("of", "")) == (me if x.get("me", false) == true and me != "" else str(x.get("owner", ""))) and x.get("c") == o.get("c") and x.get("r") == o.get("r"))
 
 # Who may make one on this token now, wherever it goes: their places in rec.tokens. The question (leaving) and the wide
 # maps' stripes (ui/map_view.gd risk_zones, which had an older list: a stunned ogre's reach was striped; 2026-12-26)
@@ -117,7 +118,7 @@ static func able(net, rec: Dictionary, tk: Dictionary, how := {}) -> Array:
 			continue
 		if hid > 0 and not ridden and is_monster(o) and load("res://core/hide.gd").from(hid, o, _conds(net, oid)):
 			continue  # hidden from this one (both years)
-		if (o.has("of") and not (how.get("mon", false) and loose(toks, o))) or (o.has("hp") and int(o.hp) <= 0) or reacted(net, o, used) or away.has(oid) or (how.has("down") and how.down.call(o) != ""):
+		if (o.has("of") and not (how.get("mon", false) and loose(toks, o, net.my_id()))) or (o.has("hp") and int(o.hp) <= 0) or reacted(net, o, used) or away.has(oid) or (how.has("down") and how.down.call(o) != ""):
 			continue
 		var oc := _conds(net, oid)
 		# (Turned, 2014: "it also can't take reactions"; Incapacitated: none either; 2024's Staggering Blow and Open Hand.)
