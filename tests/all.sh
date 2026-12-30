@@ -353,11 +353,20 @@ run() {
 	echo "$r $((SECONDS - t0))" > "$TMP/$k.result"
 }
 
+# The memory limit of the app this runs in (Plasma LLM's, shared with its other agents' runs), if there's one: past it
+# the kernel kills checks (2026-12-30, "exit 137"). Another one starts while under 65% of it is in use.
+CG=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup 2> /dev/null)
+while [ "$CG" != /sys/fs/cgroup ] && [ -n "$CG" ] && ! grep -q '[0-9]' "$CG/memory.max" 2> /dev/null; do CG=${CG%/*}; done
+[ -f "$CG/memory.max" ] || CG=
+used() { [ -z "$CG" ] && echo 0 || echo $(( $(sed -n 's/^anon //p' "$CG/memory.stat") * 100 / $(cat "$CG/memory.max") )); }
+
 start=$SECONDS
 for k in "${pick[@]}"; do
 	[ -n "$(why_skip "$k")" ] && continue
 	while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done
+	while [ "$(used)" -ge 65 ] && [ "$(jobs -rp | wc -l)" -gt 0 ]; do sleep 1; done
 	run "$k" &
+	[ "$(used)" -ge 45 ] && sleep 1  # (it takes a moment to fill its own)
 done
 wait
 

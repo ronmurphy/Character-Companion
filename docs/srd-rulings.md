@@ -290,6 +290,10 @@ Look here before reporting or changing one of these. A choice stands until the o
   are marks of their own on the sheet (Chilled, Shocked, Mocked), over as the spell says; Mocked goes with the next attack
   roll, whoever it's at. Faerie Fire's Outlined and Guiding Bolt count for the monsters' own attack rolls.
   Still the DM's, in the spell's words: Ice Knife's burst, a zombie by Finger of Death, a frozen statue, being pushed.
+- **A druid's beast** (`core/beast_hit.gd`): its bite does what the same beast's does for the DM, by its printed DC, both years. A
+  charge asks "after a 20 ft run?", since the app counts the feet and not whether they went straight. 2014's giant spider,
+  centipede, wasp and wolf spider leave a creature their poison brings to 0 alive (the user, 2026-12-29): stable, Poisoned and
+  Paralyzed for an hour, also for a 2024 druid in a 2014 shape. The DM is told, and may say it dies.
 - **Not on Call a save's list**, since the app can't go on with them there: 2014's Contagion and Ray of Enfeeblement
   (attack rolls), 2014's Sleep and Power Word Stun (by hit points), Phantasmal Killer and Weird (each failed save hurts
   again).
