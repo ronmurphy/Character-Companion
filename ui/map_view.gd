@@ -705,22 +705,37 @@ func trail_square(sq: Vector2i, ti: int) -> String:
 	var toks := _tokens()
 	return "square %d,%d" % [sq.x, sq.y] + (" · " + str(toks[ti].get("name", "a token")) if ti >= 0 and ti < toks.size() else "")
 
-func _token_at(screen: Vector2) -> int:
+# skip: one to look under (mine_under).
+func _token_at(screen: Vector2, skip := -1) -> int:
 	var toks := _tokens()
 	var r: float = _grid()[1].x * _scale * 0.5
 	var bench := _bench()
 	var bag := -1  # a loot bag is under whoever stands on it
+	var steed := -1  # …and a steed under its rider, as they're drawn (the user's test, 2026-12-30: it took every touch)
 	for i in range(toks.size() - 1, -1, -1):
-		if _fog_hides(i):
+		if i == skip or _fog_hides(i):
 			continue
 		var lying := _body(i) == "bag"
 		var rr := _bench_r() if bench.has(i) and i != _drag_token else (r if lying else r * _span(toks[i]))
 		if _token_pos(i, toks[i], bench).distance_to(screen) <= maxf(rr, 18 * K.S):
-			if not lying:
+			if lying:
+				bag = i if bag < 0 else bag
+			elif toks[i].get("steed", false) == true:
+				steed = i if steed < 0 else steed
+			else:
 				return i
-			if bag < 0:
-				bag = i
-	return bag
+	return steed if steed >= 0 else bag
+
+# The finger is on token i, which this player can't move: their own token when it's what they're really dragging, the steed
+# they ride (they go together) or something of a player's that shares their square (a summoned weapon). -1 for neither.
+# next: the token under the finger without i.
+func mine_under(i: int, next: int) -> int:
+	var tk: Dictionary = _tokens()[i]
+	var me := _my_token()
+	if me < 0 or not tk.has("of"):
+		return -1
+	var Steed = load("res://core/steed.gd")
+	return me if next == me or (Steed.riding(ch) and str(tk.get("id", "-")) == str(Steed.of(ch).get("id", ""))) else -1
 
 # Squares a token covers on a side (a young dragon 2, a hill giant 3), and where its middle is
 # when its top left square is sq.
@@ -3333,13 +3348,14 @@ func _down(p: Vector2) -> void:
 		return
 	_drag_token = -1 if on_knob(p) else _token_at(p)
 	var net = TableNet.running(get_tree())
+	var held := _drag_token
 	if _drag_token >= 0 and net != null and not net.may_move(_tokens()[_drag_token], current()):
-		_drag_token = -1  # at someone else's table: only your own token moves
+		_drag_token = mine_under(held, _token_at(p, held))  # at someone else's table: only your own token moves
 	if _drag_token >= 0:
 		var tk: Dictionary = _tokens()[_drag_token]
 		_drag_to = Vector2i(int(tk.c), int(tk.r))
-		# Which of a big token's squares was taken hold of, so it moves under the finger.
-		var n := _span(tk)
+		# Which of a big token's squares was taken hold of, so it moves under the finger (the steed's, under its rider).
+		var n := _span(_tokens()[held])
 		_grab = (_square_at(p) - _drag_to).clamp(Vector2i.ZERO, Vector2i(n - 1, n - 1)) if not _bench().has(_drag_token) else Vector2i.ZERO
 
 func _move(p: Vector2, rel: Vector2) -> void:

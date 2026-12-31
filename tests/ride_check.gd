@@ -7,7 +7,8 @@ extends "res://tests/turn_start_check.gd"
 const Opp := preload("res://core/opp.gd")
 const TurnUi := preload("res://ui/turn_ui.gd")
 const DmCard2 := preload("res://ui/dm_card.gd")
-const RIDES := 106
+const WalkBar := preload("res://ui/walk_bar.gd")
+const RIDES := 152
 
 func _run() -> void:
 	out = OS.get_cmdline_user_args()[0] if OS.get_cmdline_user_args().size() else "/tmp"
@@ -21,6 +22,8 @@ func _run() -> void:
 		await _whose(y)
 		await _taken_back(y)
 		await _said_right(y)
+		await _walking(y)
+		await _in_hand(y)
 	await _picks()
 	await _card_up()
 	if ran != RIDES:
@@ -397,3 +400,141 @@ func _card_up() -> void:
 	if c != null:
 		c._answer(false)
 	await _player_done()
+
+# Outside a fight (the user, 2026-12-30: "add in to the bottom turn move if a steed is active, a dismount steed button"):
+# on the walking bar, by the DM's Turns and by their Speed alike.
+func _bar_chip() -> Control:
+	var r: Control = WalkBar.row(net, load("res://ui/themes.gd").get_theme("obsidian"))
+	root.add_child(r)
+	return r.find_child("WalkSteed", true, false)
+
+func _walking(y: String) -> void:
+	await _paladin(y, true)
+	net.fight = {}
+	for by in ["walk", "pace"]:
+		net.walk = {"on": true, "cur": net.my_id(), "n": 1} if by == "walk" else {}
+		net.pace = {"on": true, "n": 1, "done": []} if by == "pace" else {}
+		if not Steed.riding(me):
+			Steed.ride(me, true)
+		var was := WalkBar.state_key(net)
+		var c := _bar_chip()
+		ok("%s, %s: riding: Get off your steed" % [y, by], WalkBar.shows(net) and c != null and _bar_words(c) == "Get off your steed", _bar_words(c) if c != null else null)
+		if c == null:
+			continue
+		_press_up(c)
+		await _frames(2)
+		ok("…a tap: off it, no feet spent, and the bar is made again", not Steed.riding(me) and not _told().contains("of your own movement") and WalkBar.state_key(net) != was, _told())
+		c = _bar_chip()
+		ok("…beside it: Ride your steed, and a tap gets on", c != null and _bar_words(c) == "Ride your steed" and _pressed(c) and Steed.riding(me), _bar_words(c) if c != null else null)
+	Steed.ride(me, false)
+	_its_tok().c = int(_my_tok().c) + 6
+	ok(y + ": far from it: no button", _bar_chip() == null)
+	Steed.ride(me, true)
+	net.dm = net.my_id()
+	ok(y + ": not on the DM's bar", _bar_chip() == null)
+	net.dm = "dmdev"
+	Steed.end(me)
+	ok(y + ": no steed: no button", _bar_chip() == null)
+	for r in root.get_children().filter(func(x): return x.find_child("Walk_*", true, false) != null and x is HBoxContainer):
+		r.queue_free()
+	net.walk = {}
+	net.pace = {}
+	await _player_done()
+
+func _pressed(c: Control) -> bool:
+	_press_up(c)
+	return true
+
+func _bar_words(c: Control) -> String:
+	return " ".join(c.find_children("*", "Label", true, false).map(func(l): return str(l.text)))
+
+# A finger on the map (the user's test, 2026-12-30: "every time i try to move bee, the map moves, not my token"): the steed's
+# token, newer than its rider's, took every touch, and a player can't move that one.
+func _dragged(map: Control, from: Vector2, by: Vector2i) -> Array:
+	var tk := _my_tok()
+	var was := Vector2i(int(tk.c), int(tk.r))
+	var off: Vector2 = map._off
+	var to: Vector2 = from + Vector2(by) * map._grid()[1] * map._scale
+	map._down(from)
+	map._move(from.lerp(to, 0.5), (to - from) * 0.5)
+	map._move(to, (to - from) * 0.5)
+	map._up(to)
+	var gone := Vector2i(int(tk.c), int(tk.r)) - was
+	var slid: bool = map._off != off
+	map._off = off
+	tk.merge({"c": was.x, "r": was.y}, true)
+	net.turn["moved"] = 0
+	net.turn.erase("steed")
+	return [gone, slid]
+
+func _in_hand(y: String) -> void:
+	await _paladin(y, true)
+	var mine := _my_tok()
+	_its_tok().merge({"c": int(mine.c), "r": int(mine.r)}, true)
+	Image.create(600, 600, false, Image.FORMAT_RGB8).save_png("user://t.png")
+	me.maps[0].merge({"map": "user://t.png", "grid": {"across": 20, "down": 20, "x": 0.0, "y": 0.0, "w": 0.05, "h": 0.05, "feet": 5}}, true)
+	me.maps[0].tokens[1].merge({"c": 15, "r": 15}, true)  # the wolf, out of the way
+	net.shared_file = "t.png"
+	var map: Control = load("res://ui/map_view.gd").new().setup(me, load("res://ui/themes.gd").get_theme("obsidian"))
+	root.add_child(map)
+	map.size = Vector2(900, 900)
+	await _frames(6)
+	map.set_view_mode("2d")
+	await _frames(2)
+	mine = _my_tok()
+	var n: int = map._span(_its_tok())
+	var sq: Vector2 = map._grid()[1] * map._scale
+	var toks: Array = map._tokens()
+	var on_me: Vector2 = map._span_center(Vector2i(int(mine.c), int(mine.r)), 1)
+	var on_it: Vector2 = on_me + sq * Vector2(0.9, 0.9)  # the horse's own body: its far corner's square
+	var step := Vector2i(1, 0)
+	ok(y + ": a finger on the rider is on the rider, not the steed under them", n == 2 and toks[map._token_at(on_me)] == mine, [n, map._token_at(on_me)])
+	ok(y + ": …on the steed's own body: the steed", toks[map._token_at(on_it)] == _its_tok(), map._token_at(on_it))
+	var d := _dragged(map, on_me, step)
+	ok(y + ": riding: the rider's token goes, the map stays", d == [step, false], [d, _said_on(map)])
+	d = _dragged(map, on_it, step)
+	ok(y + ": …held by the steed: the same step for both", d == [step, false], [d, _said_on(map)])
+	net.my_turn()["moved"] = 30  # (off it and on again: the user's test, 2026-12-30, "the player's 30 is used up, so you can't actually move")
+	d = _dragged(map, on_me, Vector2i(3, 4))
+	ok(y + ": …the rider's own 30 ft gone: the steed's 60 still carry them", d == [Vector2i(3, 4), false], [d, _said_on(map)])
+	var pic: Control = load("res://ui/map_still.gd").new()
+	pic.tex = ImageTexture.create_from_image(Image.create(400, 400, false, Image.FORMAT_RGB8))
+	pic.sq = Vector2(40, 40)
+	pic._scale = 1.0
+	pic.toks = [mine, _its_tok()]
+	var edge: Vector2 = pic._off + pic._at(mine) * pic._scale + Vector2(13, 13)
+	ok(y + ": the upright phone's map: the rider's edge is the rider", pic.token_at(edge) == mine, pic.token_at(edge).get("id"))
+	pic.toks = [_its_tok(), mine]
+	ok(y + ": …whichever came first", pic.token_at(edge) == mine and pic.token_at(edge + Vector2(20, 20)) == _its_tok(), pic.token_at(edge).get("id"))
+	pic.free()
+	var TM = load("res://ui/table_map.gd")
+	ok(y + ": …a tap on the steed there picks the two up", TM._my_steed(net, _its_tok()) and not TM._my_steed(net, mine))
+	var v3: Control = await _in_3d(map)
+	var top: Vector2 = v3.world_to_screen(Vector3(int(mine.c) + 0.5, 0.25, int(mine.r) + 0.5))
+	var far: Vector2 = v3.world_to_screen(Vector3(int(mine.c) + 1.6, 0.25, int(mine.r) + 1.6))
+	ok(y + ": in 3D: a finger on the rider is on the rider, on the steed's body the steed", toks[v3.pick_token_at(top)] == mine and toks[v3.pick_token_at(far)] == _its_tok(), [v3.pick_token_at(top), v3.pick_token_at(far)])
+	v3._pointer_down(far)
+	ok(y + ": …and held by either, it's the rider that goes", v3._drag_token == toks.find(mine), v3._drag_token)
+	v3._drag_token = -1
+	v3._stop_hold()
+	map.set_view_mode("2d")
+	await _frames(2)
+	Steed.ride(me, false)
+	ok(y + ": …not once they're off it", not TM._my_steed(net, _its_tok()))
+	d = _dragged(map, on_me, step)
+	ok(y + ": off it on the same square: their own token goes", d == [step, false], [d, _said_on(map)])
+	d = _dragged(map, on_it, step)
+	ok(y + ": …and the steed isn't theirs to drag", d == [Vector2i.ZERO, true], d)
+	me.maps[0].tokens.append({"id": "sw1", "name": "Weapon", "of": net.my_id(), "c": int(mine.c), "r": int(mine.r)})
+	d = _dragged(map, on_me, step)
+	ok(y + ": a summoned weapon over them: their own token goes", d == [step, false], [d, _said_on(map)])
+	map.queue_free()
+	await _player_done()
+
+func _in_3d(map: Control) -> Control:
+	map.set_view_mode("iso")
+	await _frames(6)
+	return map._view3d
+
+func _said_on(map: Control) -> String:
+	return " ".join(map.find_children("*", "Label", true, false).filter(func(l): return l.is_visible_in_tree()).map(func(l): return str(l.text))).right(160)

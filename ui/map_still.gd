@@ -671,11 +671,12 @@ func _draw() -> void:
 # The tokens on the map in the order they're drawn: the loot bags under everyone's feet, as sideways.
 func _bags_first() -> Array:
 	var bags := []
+	var steeds := []  # (under their riders, as on the big map)
 	var rest := []
 	for i in toks.size():
 		if toks[i] is Dictionary and toks[i].has("c"):
-			(bags if Bodies.look(toks[i], dm_here) == "bag" else rest).append(i)
-	return bags + rest
+			(bags if Bodies.look(toks[i], dm_here) == "bag" else steeds if toks[i].get("steed", false) == true else rest).append(i)
+	return bags + steeds + rest
 
 # Where an enemy fell (core/bodies.gd): a small loot bag, no name.
 func _draw_bag(at: Vector2, r: float) -> void:
@@ -836,13 +837,14 @@ func trail_where(p: Vector2) -> String:
 func token_at(p: Vector2) -> Dictionary:
 	var best := {}
 	var bd := INF
+	var under := func(tk: Dictionary) -> int: return 0 if Bodies.look(tk, dm_here) == "bag" else (1 if tk.get("steed", false) == true else 2)
 	for i in _bags_first():
 		var tk: Dictionary = toks[i]
-		if not best.is_empty() and Bodies.look(best, dm_here) == "bag" and Bodies.look(tk, dm_here) != "bag":
-			bd = INF  # whoever stands on a bag, before the bag
+		var lower: int = 0 if best.is_empty() else under.call(tk) - under.call(best)
 		var d := (_off + _at(tk) * _scale).distance_to(p)
 		var r: float = maxf(sq.x * _scale * 0.5 * _span(tk), 14 * K.S)  # a finger's room on a small token
-		if d <= r and d < bd:
+		# Whoever stands on a bag before the bag, and a steed's rider before the steed.
+		if d <= r and lower >= 0 and (d < bd or lower > 0):
 			bd = d
 			best = tk
 	return best

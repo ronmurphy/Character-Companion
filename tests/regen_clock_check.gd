@@ -3,7 +3,7 @@
 # Through tests/all.sh (regen_clock): its own settings. -- OUT_DIR
 extends "res://tests/item_powers_check.gd"
 
-const ALL_REGEN := 29
+const ALL_REGEN := 30
 
 func _run() -> void:
 	var net = Net.get_net(self)
@@ -16,6 +16,11 @@ func _run() -> void:
 		+ "func _toast(a, b, c = null, d = 4.0, e = null) -> void:\n\tsaid += str(a) + str(b)\n" \
 		+ "func _roll_text_real(expr: String, title: String, dmg := false) -> Array:\n\treturn _roll_text(expr)\n"
 	ok("the sheet stand-in reads", Sub.reload() == OK)
+	# Worn and not attuned it heals nothing: its row in the Gear tab says so (the user's test, 2026-12-30).
+	var Look = load("res://core/item_look.gd")
+	var ring := {"name": "Ring of Regeneration", "type": "Ring", "rarity": "very rare", "requiresAttunement": true, "equipped": true, "attuned": false}
+	ok("worn, not attuned: its row says so first; attuned, or in the pack, it doesn't", Look.line(ring) == "Not attuned · Ring" and Look.line(ring.merged({"attuned": true}, true)) == "Ring · very rare"
+		and Look.line(ring.merged({"equipped": false}, true)) == "Ring · very rare" and not Look.dull(ring.merged({"requiresAttunement": false}, true)), Look.line(ring))
 	for y in ["2014", "2024"]:
 		_ring_clock(y)
 		_ioun_clock(y)

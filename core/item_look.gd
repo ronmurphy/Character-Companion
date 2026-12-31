@@ -67,10 +67,18 @@ static func art(it: Dictionary) -> String:
 static func texture(it: Dictionary) -> Texture2D:
 	return Loot.pic(art(it))
 
+# Worn, and waiting to be attuned: "a creature gains only its nonmagical benefits".
+static func dull(it: Dictionary) -> bool:
+	return U.truthy(it.get("equipped")) and U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned"))
+
 # What it is, in short: "Martial Ranged · 1d6 piercing", "Medium Armor · AC 14 + Dex (max 2)",
 # "Wand · 5/7 charges", "Potion · heals 2d4+2", "Wondrous Item · rare".
 static func line(it: Dictionary) -> String:
 	var bits := []
+	# Worn and not attuned, its magic does nothing, and nobody was told (the user's test of the Ring of Regeneration,
+	# 2026-12-30). First, so a narrow row doesn't cut it off.
+	if dull(it):
+		bits.append("Not attuned")
 	var w = ItemRules.weapon_of(it) if it.get("weapon") is Dictionary else null
 	var a = it.get("armor")
 	var c = it.get("charges")

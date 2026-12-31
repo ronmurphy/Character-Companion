@@ -177,6 +177,7 @@ func _on_map() -> void:
 	var net = TableNet.running(get_tree())
 	if net == null:
 		return
+	_on_changed()  # your steed beside you now, or not: its button on the walking line
 	var mine := _mine(net)
 	if is_instance_valid(_pic):
 		_pic.picked = mine
@@ -364,6 +365,11 @@ static func my_token(net) -> Dictionary:
 			return tk
 	return {}
 
+# The steed you ride: a tap on it picks up the two of you.
+static func _my_steed(net, tk: Dictionary) -> bool:
+	var Steed = load("res://core/steed.gd")
+	return Steed.riding(net.ch) and str(tk.get("id", "-")) == str(Steed.of(net.ch).get("id", ""))
+
 func _on_tap(at: Vector2i, tk: Dictionary) -> void:
 	var net = TableNet.running(get_tree())
 	if _beaming and net != null and is_instance_valid(_pic):
@@ -384,7 +390,7 @@ func _on_tap(at: Vector2i, tk: Dictionary) -> void:
 				return
 		if _pic.on_arrow():
 			net.face_me(load("res://core/look.gd").facing(me) + 45)
-		elif str(tk.get("id", "")) != "" and str(tk.get("id", "")) == str(me.get("id", "")):
+		elif str(tk.get("id", "")) != "" and (str(tk.get("id", "")) == str(me.get("id", "")) or _my_steed(net, tk)):
 			_start(net, true)
 		return
 	var go := at != from and (_reach.has(at) or (_free and _can_stand(net, at, me)))

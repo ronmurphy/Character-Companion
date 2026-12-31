@@ -5472,7 +5472,8 @@ func trail_where(p: Vector2) -> String:
 	return mv.trail_square(Vector2i(screen_to_floor(at).floor()), pick_token_at(at))
 
 # Picks the visible token under screen_pos: checks both 3D floor base AND upright standee/puck silhouette!
-func pick_token_at(screen_pos: Vector2) -> int:
+# skip: one to look under (map_view.gd mine_under).
+func pick_token_at(screen_pos: Vector2, skip := -1) -> int:
 	if mv == null or not is_instance_valid(_cam):
 		return -1
 	var toks: Array = mv._tokens()
@@ -5486,8 +5487,9 @@ func pick_token_at(screen_pos: Vector2) -> int:
 	var best := -1
 	var best_t := INF
 	var bag := -1  # a loot bag gives way to whoever stands on it
+	var hits := []
 	for i in range(toks.size() - 1, -1, -1):
-		if i == fps_hide or bench.has(i) or mv._fog_hides(i):
+		if i == fps_hide or i == skip or bench.has(i) or mv._fog_hides(i):
 			continue
 		var tk: Dictionary = toks[i]
 		var sp: int = mv._span(tk)
@@ -5502,9 +5504,18 @@ func pick_token_at(screen_pos: Vector2) -> int:
 			continue
 		# Ray-cylinder / standee capsule intersection around (mid.x, lift..h_max, mid.y).
 		var hit_t := _ray_cylinder_y(ray_o, ray_d, Vector2(mid.x, mid.y), rad * 1.08, 0.0, h_max)
+		if hit_t > 0.0:
+			hits.append(i)
 		if hit_t > 0.0 and hit_t < best_t:
 			best_t = hit_t
 			best = i
+	# A steed's figure is bigger than its rider's: the finger on both is on the rider, as on the flat map.
+	if best >= 0 and toks[best].get("steed", false) == true:
+		var n: int = mv._span(toks[best])
+		var its := Rect2i(int(toks[best].get("c", 0)), int(toks[best].get("r", 0)), n, n)
+		for i in hits:
+			if toks[i].get("steed", false) != true and its.has_point(Vector2i(int(toks[i].get("c", 0)), int(toks[i].get("r", 0)))):
+				return i
 	return best if best >= 0 else bag
 
 static func _ray_cylinder_y(ro: Vector3, rd: Vector3, center_xz: Vector2, rad: float, y0: float, y1: float) -> float:
@@ -5859,12 +5870,13 @@ func _pointer_down(p: Vector2) -> void:
 		_stop_hold()
 		return
 	var net = TableNet.running(get_tree())
+	var held := _drag_token
 	if _drag_token >= 0 and net != null and not net.may_move(mv._tokens()[_drag_token], mv.current()):
-		_drag_token = -1
+		_drag_token = mv.mine_under(held, pick_token_at(p, held))
 	if _drag_token >= 0:
 		var tk: Dictionary = mv._tokens()[_drag_token]
 		_drag_to = Vector2i(int(tk.get("c", 0)), int(tk.get("r", 0)))
-		var n: int = mv._span(tk)
+		var n: int = mv._span(mv._tokens()[held])
 		var fsq := Vector2i(screen_to_floor(p).floor())
 		_grab = (fsq - _drag_to).clamp(Vector2i.ZERO, Vector2i(n - 1, n - 1))
 		_drag_path = [_drag_to]

@@ -13416,7 +13416,7 @@ func _item_build(v: VBoxContainer) -> void:
 		var att := U.truthy(it.get("attuned"))
 		var by := Attune.who(ch, it)
 		var not_me := "" if att else Attune.why_not(ch, it)
-		var note := K.L("Attuned" if att else "%d of %d slots used%s" % [Play.attuned_count(ch), Play.attune_max(ch), " · " + by if by != "" else ""], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		var note := K.L("Attuned" if att else ("Its magic does nothing until you attune it. " if ItemLook.dull(it) else "") + "%d of %d slots used%s" % [Play.attuned_count(ch), Play.attune_max(ch), " · " + by if by != "" else ""], t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		v.add_child(K.HB(8, [_choice("End attunement" if att else "Attune", att, func():
 			if not_me != "" and _attune_ok != _item_id:
 				_attune_ok = _item_id

@@ -10,6 +10,7 @@ const K := preload("res://ui/kit.gd")
 const TableNet := preload("res://core/table_net.gd")
 const Fight := preload("res://core/fight.gd")
 const Rules := preload("res://core/engine.gd")
+const Steed := preload("res://core/steed.gd")
 
 var mv
 var _panel: Control  # the box on the screen
@@ -49,7 +50,32 @@ static func shows(net) -> bool:
 # What the line shows, to build it again when it changes (a move, Reset, Done).
 static func state_key(net) -> String:
 	var fk := [net.fight.get("id", ""), net.fight.get("round", 0), net.fight.get("cur", "")] if net.walk_by_rounds() else []
-	return JSON.stringify([net.walk, net.pace, net.free_turn.get("key", ""), net.free_turn.get("moved", 0), net.walk_order(), net.is_dm(), fk, net.porder])
+	return JSON.stringify([net.walk, net.pace, net.free_turn.get("key", ""), net.free_turn.get("moved", 0), net.walk_order(), net.is_dm(), fk, net.porder, _steed_does(net)])
+
+# Your steed's button here (the user, 2026-12-30: "add in to the bottom turn move if a steed is active, a dismount steed
+# button"): "off" while you ride it, "on" beside it, as the turn bar has in a fight (ui/turn_ui.gd _steed_chips), else "".
+static func _steed_does(net) -> String:
+	if net.is_dm() or Steed.of(net.ch).is_empty():
+		return ""
+	if Steed.riding(net.ch):
+		return "off"
+	var sh = load("res://ui/turn_ui.gd").pick_sheet(net.get_tree(), net.ch)
+	return "on" if sh != null and sh._steed_gap() in [0, 1] else ""
+
+static func _steed_chip(net, t: Dictionary, names: Control) -> void:
+	var does := _steed_does(net)
+	if does == "":
+		return
+	var c := K.P({"fill": Color(t.text, 0.06), "radius": 12, "border": t.accent, "bw": 1.0},
+		K.L("Get off your steed" if does == "off" else "Ride your steed", t.fb, 13, t.text, HORIZONTAL_ALIGNMENT_CENTER), [12, 5, 12, 5])
+	c.name = "WalkSteed"
+	c.mouse_filter = Control.MOUSE_FILTER_STOP
+	c.tooltip_text = "Outside a fight it costs no feet"
+	K.on_tap(c, func():
+		var sh = load("res://ui/turn_ui.gd").pick_sheet(net.get_tree(), net.ch)
+		if sh != null:
+			sh._steed_ride(does == "on"))
+	names.add_child(c)
 
 # Speed outside a fight: "25 of 30 ft left" (Speed on, this device counted), else "".
 static func feet_line(net) -> String:
@@ -93,6 +119,7 @@ static func row(net, t: Dictionary, narrow := false, put_back := Callable()) -> 
 			c.tooltip_text = "Give %s the move" % net.walk_name(d)
 			K.on_tap(c, func(): net.walk_op("give", d))
 		names.add_child(c)
+	_steed_chip(net, t, names)
 	if dm:
 		names.add_child(_order_chip(net, t))
 	var said := "Nobody to take turns" if now == "" else ("Your move" if now == me else "%s's move" % net.walk_name(now))
@@ -210,6 +237,7 @@ static func _rounds_row(net, t: Dictionary, narrow: bool, put_back: Callable) ->
 			c.tooltip_text = "Give %s the move" % net.walk_name(d)
 			K.on_tap(c, func(): net.walk_op("give", d))
 		names.add_child(c)
+	_steed_chip(net, t, names)
 	if dm:
 		names.add_child(_order_chip(net, t))
 	var words := K.VB(1, [K.L(said, t.fh, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
@@ -240,6 +268,7 @@ static func _pace_row(net, t: Dictionary, narrow: bool, put_back: Callable) -> C
 			K.L(("✓ " if did else "") + net.walk_name(d), t.fb, 12, t.text if did else t.text2), [9, 2, 9, 2])
 		c.name = "Walk_" + d.left(12)
 		names.add_child(c)
+	_steed_chip(net, t, names)
 	var said := "Moves: up to each one's speed" if dm else ("Done: the others are still moving" if net.pace_done_here() else "Your speed · " + feet_line(net))
 	var sub := ("Done: %d of %d. Next gives everyone their speed again." % [done.size(), net.walk_order().size()]) if dm \
 		else ("Everyone moves again once they're all done." if net.pace_done_here() else "Move up to your speed, then tap Done. Reset puts you back.")
