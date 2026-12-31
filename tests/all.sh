@@ -61,6 +61,7 @@ CMD[enc_whole]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/enc_whole_check.gd -- \
 CMD[fight_room]="$G -s res://tests/fight_room_check.gd -- \$D"
 CMD[split_fights]="$G -s res://tests/split_fights_check.gd -- \$D"
 CMD[game_night]="$G -s res://tests/game_night_check.gd -- \$D"
+CMD[switches]="CC_TABLE_PORTS=-27520 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/switches_check.gd"
 CMD[walk_turns]="$G -s res://tests/walk_turns_check.gd -- \$D"
 CMD[walk_rounds]="$G -s res://tests/walk_rounds_check.gd -- \$D"
 CMD[party_order]="$G -s res://tests/party_order_check.gd -- \$D"

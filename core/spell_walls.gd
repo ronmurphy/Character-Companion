@@ -3,7 +3,7 @@
 # using 3d maps", and whoever moves into one is warned). Its caster draws it (ui/wall_place.gd): its squares are in the
 # cast's line in History ("wall"), and core/lying.gd says how long it stands. Drawn by ui/fx/veil_layer.gd and
 # ui/map_view_3d.gd. A wall between two squares is the row of squares it's drawn on: the map's reading, not the book's.
-#   KINDS: ft: how long at most, ring: how wide a ring (0: none), bend: it may turn corners ("panels", "one continuous path"),
+#   KINDS: ft: how long at most, ring: how wide a ring (0: none), bend: it may turn corners (Stone's panels, Wind's "one continuous path"; Force and Ice are "a flat surface", or a dome: a ring),
 #     dark: nobody sees through (Fire and Prismatic are "opaque", Thorns "blocks line of sight", and stone is stone; Force is
 #     invisible, and no book says ice hides you), solid: nobody walks through, nor does a shot or an area, slow: difficult terrain (four: 4 feet for each foot), hot: so many feet of one side burn whoever ends a turn there, hurts: what it does to whoever goes in
 extends RefCounted
@@ -18,9 +18,9 @@ const KINDS := {
 	"Wall of Fire": {"ft": 60, "ring": 20, "dark": true, "hot": 10, "hurts": "it burns whoever goes in, or ends a turn there"},
 	"Wall of Thorns": {"ft": 60, "ring": 20, "dark": true, "slow": true, "four": true, "hurts": "it cuts whoever goes in, or ends a turn there"},
 	"Blade Barrier": {"ft": 100, "ring": 60, "slow": true, "hurts": "its blades cut whoever goes in"},
-	"Wall of Ice": {"ft": 100, "ring": 20, "bend": true, "solid": true},
+	"Wall of Ice": {"ft": 100, "ring": 20, "solid": true},
 	"Wall of Stone": {"ft": 200, "ring": 0, "bend": true, "solid": true, "dark": true},
-	"Wall of Force": {"ft": 100, "ring": 20, "bend": true, "solid": true},
+	"Wall of Force": {"ft": 100, "ring": 20, "solid": true},
 	"Wind Wall": {"ft": 50, "ring": 0, "bend": true},
 	"Prismatic Wall": {"ft": 90, "ring": 30, "dark": true, "hurts": "each of its layers asks a save of whoever goes through"},
 }

@@ -314,6 +314,9 @@ Look here before reporting or changing one of these. A choice stands until the o
   2026-12-30: "we just kind of use the no go type blocks (but they can go in to unless the wall actually stops movement)", and
   whoever moves in is warned; "we have to stop seeing and shooting through walls". My readings:
   - Its caster draws it: a row of whole squares, not the line between two of them, up to the spell's length, or its ring.
+  - Force and Ice are "a flat surface made up of ten 10-foot-square panels", or a dome or sphere: drawn straight, or as the
+    ring, never round a corner (2026-12-31; the user: "let's do as you think is right"). Stone's panels need only touch, and
+    Wind Wall is "one continuous path along the ground", so those two turn corners.
   - Stone, Ice and Force stop a walk, but not whoever flies; the DM can move a token through all the same.
   - Fire, Thorns, Prismatic ("opaque", "blocks line of sight") and Stone stop a look and a shot, as the DM's own walls do. Force
     (invisible) and Ice (no book says it hides you) stop a shot only. An area is stopped by the solid ones: fire is no cover

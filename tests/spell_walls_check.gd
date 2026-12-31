@@ -3,7 +3,7 @@
 extends "res://tests/monster_zones_check.gd"
 
 const Lying := preload("res://core/lying.gd")
-const ALL_HERE := 69
+const ALL_HERE := 74
 const SW := preload("res://core/spell_walls.gd")
 const Footing := preload("res://core/footing.gd")
 
@@ -97,6 +97,18 @@ func _run() -> void:
 		p.ring = true
 		p.tap(Vector2i(9, 9), Vector2(9.9, 9.9))
 		ok("a ring round where one taps", p.squares().size() == rg.size() and p.squares().has(Vector2i(8, 9)), p.squares())
+		# Force and Ice are "a flat surface", or a dome (the user, 2026-12-31): straight or a ring. Stone turns corners.
+		for w2 in [["Wall of Force", false], ["Wall of Ice", false], ["Wall of Stone", true], ["Wind Wall", true]]:
+			p.ring = false
+			p.corners = []
+			p.its = SW.kind(w2[0])
+			for q in [Vector2i(2, 2), Vector2i(5, 2), Vector2i(5, 5)]:
+				p.tap(q, Vector2(q) + Vector2(0.5, 0.5))
+			ok("%s: %s" % [w2[0], "round a corner" if w2[1] else "straight, a third tap starts it again"], p.squares().size() == (7 if w2[1] else 1), p.squares())
+		p.its = SW.kind("Wall of Force")
+		ok("Wall of Force has its ring", int(p.its.ring) == 20 and int(SW.kind("Wall of Ice").ring) == 20)
+		p.its = SW.kind("Wall of Fire")
+		p.ring = true
 		p._finish({"wall": p.squares()})
 		await process_frame
 		ok("…and that's the answer", got.size() == 1 and got[0].wall.size() == rg.size())

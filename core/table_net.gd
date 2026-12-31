@@ -1138,6 +1138,99 @@ func _save_house() -> void:
 	cf.set_value("table", "house_of", of)
 	cf.save(_cfg())
 
+# ---------- the DM's switches, kept (the user, 2026-12-31: "any switches the dm flips (house rules, turns, movement,
+# speed, etc) is saved on being switch, and loaded and applied on start up … Gabe and I always have to set the speed
+# and such every time we play") ----------
+# Those at the table that aren't house rules: Turns, Free | Speed, All targets, Swap each round. Kept as the house rules
+# are, for each DM by their device ("switches_of"), else as last set here ("switches"): on the host, and on the DM's
+# own device for a table another one hosts. Not the Freeze: that's for the moment.
+const SWITCH_OPS := {"on": ["turns", true], "off": ["turns", false], "speed_on": ["speed", true], "speed_off": ["speed", false]}
+
+static func switches_saved(dev: String, only_own := false) -> Dictionary:
+	var cf := ConfigFile.new()
+	cf.load(_cfg())
+	var of = cf.get_value("table", "switches_of", {})
+	var s = of.get(dev) if of is Dictionary else null
+	if not (s is Dictionary):
+		s = {} if only_own else cf.get_value("table", "switches", {})
+	return s.duplicate() if s is Dictionary else {}
+
+func _switch_keep(k: String, on: bool) -> void:
+	if role == "":
+		return
+	var mine := switches_saved(dm_device())
+	if mine.get(k) == on and switches_saved(dm_device(), true).size():
+		return
+	mine[k] = on
+	var cf := ConfigFile.new()
+	cf.load(_cfg())
+	var of = cf.get_value("table", "switches_of", {})
+	if not (of is Dictionary):
+		of = {}
+	of[dm_device()] = mine
+	cf.set_value("table", "switches_of", of)
+	cf.set_value("table", "switches", mine)
+	cf.save(_cfg())
+
+# All targets: on, or off again (a player's own arrow for 5 seconds is neither).
+func _aims_keep(who: String) -> void:
+	if who == "all" or (who == "" and aims_now() == "all"):
+		_switch_keep("aims", who == "all")
+
+# When a player's own arrow goes again, everyone's are back, where the DM has them on.
+func _aims_rest() -> String:
+	return "all" if role == "host" and switches_saved(dm_device()).get("aims", false) == true else ""
+
+func set_swap(on: bool) -> void:
+	swap_rounds = on
+	_switch_keep("swap", on)
+
+# The host: this DM's switches as they left them, those that differ now. True when one did.
+func _switches_on(only_own := false) -> bool:
+	if role != "host" or testing():
+		return false
+	var s := switches_saved(dm_device(), only_own)
+	var moved := false
+	if s.has("turns") and s.turns != walk_on():
+		_walk_apply(dm_device(), "on" if s.turns else "off", "")
+		moved = true
+	if s.has("speed") and s.speed != pace_on():
+		_walk_apply(dm_device(), "speed_on" if s.speed else "speed_off", "")
+		moved = true
+	if s.has("aims") and s.aims != (aims_now() == "all"):
+		_aims_out("all" if s.aims else "")
+		moved = true
+	if s.has("swap"):
+		swap_rounds = s.swap
+	return moved
+
+# The DM at someone else's table, as they become its DM: theirs go with them (the host may never have had them).
+func _switches_to_table() -> void:
+	var s := switches_saved(my_id(), true)
+	if s.has("swap"):
+		swap_rounds = s.swap
+	var ops := []
+	if s.has("turns") and s.turns != walk_on():
+		ops.append({"t": "walk", "op": "on" if s.turns else "off", "dev": ""})
+	if s.has("speed") and s.speed != pace_on():
+		ops.append({"t": "walk", "op": "speed_on" if s.speed else "speed_off", "dev": ""})
+	if s.get("aims", false) and aims_now() != "all":
+		ops.append({"t": "show_aim", "who": "all"})
+	for m in ops:
+		_queue(_out, m)
+
+# Turns on before anyone was there (kept from last time): the first one to come has the move, and keeps it as the
+# others join. True when it changed.
+func _walk_check() -> bool:
+	if role != "host" or not walk_on() or walk_by_rounds() or str(walk.get("cur", "")) != "":
+		return false
+	var order := walk_order()
+	if order.is_empty():
+		return false
+	walk["cur"] = order[0]
+	walk["seen"] = order
+	return true
+
 # ---------- the game clock (core/clock.gd; the user's pick A, 2026-12-16) ----------
 # The host keeps it, a clock for each DM (the group takes turns), and every device has it: with the
 # players list, and when it moves. The DM's steps go through clock_op; a fight's round adds 6
@@ -6189,6 +6282,7 @@ func _fight_back_in(s: Dictionary, join: bool) -> void:
 	_send_tokens()
 	_fight_send()
 	_walk_here()
+	_switches_on()  # the fight's own Turns and Speed came with it: as the DM has them now
 	map_changed.emit()
 	changed.emit()
 
@@ -6945,6 +7039,8 @@ func walk_name(dev := "") -> String:
 # op: "on", "off" (the DM), "done" (the one whose move it is, or the DM: the next one's move),
 # "give" with dev (the DM: theirs now).
 func walk_op(op: String, dev := "") -> void:
+	if is_dm() and SWITCH_OPS.has(op):
+		_switch_keep(SWITCH_OPS[op][0], SWITCH_OPS[op][1])
 	if role == "guest":
 		_queue(_out, {"t": "walk", "op": op, "dev": dev})
 	elif role == "host":
@@ -9166,6 +9262,7 @@ func make_dm(device: String) -> void:
 	if role != "host":
 		return
 	house_rule("use")  # read, before the DM changes
+	var was_dm := dm_device()
 	dm = "" if device == my_id() else device
 	_save_last_dm(device)
 	# Each DM's own house rules, set the last time they ran a table here.
@@ -9179,9 +9276,11 @@ func make_dm(device: String) -> void:
 	for pl in players():
 		if str(pl.get("id", "")) == device:
 			who = str(pl.name)
+	var own_sw := was_dm != device and _switches_on(true)  # Turns, Speed…: as they left them (back at the table, nothing's touched)
 	_send_players()
 	_all_sheets_to_dm()  # after the list that tells them they are the DM
-	say("back", "%s is the DM now%s." % [who, ", with their own house rules" if own_rules else ""], 4)
+	var own := (["house rules"] if own_rules else []) + (["switches"] if own_sw else [])
+	say("back", "%s is the DM now%s." % [who, ", with their own " + " and ".join(own) if own.size() else ""], 4)
 	_start_send()
 	changed.emit()
 	map_changed.emit()
@@ -10153,6 +10252,10 @@ func host(c: Dictionary, save: Callable) -> String:
 	_fight_offers = fights_saved() if is_dm_profile(ch) else {}  # a fight saved on a map: asked when that map is shared (the DM's device only)
 	_fought = false
 	_fight_not_now = {}
+	if _switches_on() and is_dm_profile(ch):
+		var how := (["one at a time"] if walk_on() else []) + (["up to their speed"] if pace_on() else [])
+		if how.size():
+			say("switches", "As you left it: the players move %s." % " and ".join(how), 5)
 	changed.emit()
 	return ""
 
@@ -10710,7 +10813,8 @@ func _send_pics() -> void:
 	_to_all({"t": "pics", "pics": out})
 
 func _send_players() -> void:
-	if _pace_check():
+	var first := _walk_check()
+	if _pace_check() or first:
 		_walk_here()
 	var list := players()
 	house_rule("potion")  # the host's table rules, read from its settings the first time
@@ -10798,7 +10902,10 @@ func _host_message(id: int, m: Dictionary) -> void:
 				_set_frozen(m.get("on", false) == true)
 		"walk":
 			if p.state == "in":
-				_walk_apply(str(p.device), str(m.get("op", "")), str(m.get("dev", "")).left(40))
+				var wop := str(m.get("op", ""))
+				if str(p.device) == dm_device() and SWITCH_OPS.has(wop):
+					_switch_keep(SWITCH_OPS[wop][0], SWITCH_OPS[wop][1])
+				_walk_apply(str(p.device), wop, str(m.get("dev", "")).left(40))
 		"move":
 			if p.state != "in" or str(m.get("file", "")) != shared_file:
 				return
@@ -10833,7 +10940,9 @@ func _host_message(id: int, m: Dictionary) -> void:
 			# "all" only from the DM; a player shows their own token's arrow.
 			if who == "all" and str(p.device) != dm_device():
 				return
-			show_aims(who)
+			if str(p.device) == dm_device():
+				_aims_keep(who)
+			_aims_out(who if who != "" else _aims_rest())
 		"light":
 			# A player lights a torch (or puts it out) on their own token (the user, 2026-12-10:
 			# "players should have a carry torch option").
@@ -11463,6 +11572,11 @@ static func clean_dice(m: Dictionary) -> Dictionary:
 
 # Shows arrows for everyone: a guest asks the host, the host tells every device (itself too).
 func show_aims(who: String) -> void:
+	if is_dm():
+		_aims_keep(who)
+	_aims_out(who if who != "" else _aims_rest())
+
+func _aims_out(who: String) -> void:
 	if role == "guest" and _tcp != null:
 		_queue(_out, {"t": "show_aim", "who": who})
 	elif role == "host":
@@ -11479,7 +11593,7 @@ func _set_aim_show(who: String, ms := AIM_SHOW_MS) -> void:
 		var until := aim_show_until
 		get_tree().create_timer(ms / 1000.0).timeout.connect(func():
 			if aim_show == who and aim_show_until == until:
-				show_aims(""))
+				_aims_out(_aims_rest()))
 
 # What's shown now ("" once a player's 5 seconds are up).
 func aims_now() -> String:
@@ -12041,6 +12155,8 @@ func _guest_message(m: Dictionary) -> void:
 				walk = nw
 				pace = np
 				_walk_here()
+			if was != _dm and is_dm():
+				_switches_to_table()
 			if was != _dm and not is_dm():
 				sheets = {}  # not the DM any more: the players' sheets go
 				sheets_changed.emit()  # at once, from an open card too

@@ -625,6 +625,8 @@ srd rules always"):
   So `house_rule` needs no second question, and an older phone at the table follows it too.
 - The rules edition and who works out cover aren't house rules: they change with the switch off too.
 - Each DM has their own (`house_of` in the host's table.cfg, by the DM's device): `make_dm` brings them back.
+- The DM's other switches (Turns, Speed, All targets, Swap each round) are kept the same way (`switches_of`, `_switches_on`), on the
+  DM's own device too. A new one the DM flips at the table goes in there. The Freeze isn't kept.
 - Carried weight (`weight`) reaches the sheets through `Edition.weigh`, set like the edition's lock
   (`_sync_edition`); "own" is each sheet's setting, from D&D Beyond. The variant rule isn't the table's.
 - Spell materials (`materials`) reach the sheets the same way, through `Materials.rule` (`core/materials.gd`):

@@ -8035,7 +8035,7 @@ func clear_targets(only := {}) -> Dictionary:
 		x.erase("aims_was")  # a downed monster healed later doesn't take up this fight's aim
 	_changed()
 	var net = TableNet.running(get_tree())
-	if net != null and net.aims_now() != "":
+	if net != null and not net.aims_now() in ["", "all"]:  # (All targets is the DM's switch: it stays as they left it)
 		net.show_aims("")
 	_canvas.queue_redraw()
 	return was

@@ -202,7 +202,7 @@ static func hold(map, p: Vector2) -> bool:
 # The switch: Off | On, named SwapRounds. then: after a flip.
 static func _swap_switch(map, net, then: Callable) -> Control:
 	var ch: Control = map._slide_chip("Off", "On", net.swap_rounds, func():
-		net.swap_rounds = not net.swap_rounds
+		net.set_swap(not net.swap_rounds)
 		then.call())
 	ch.name = "SwapRounds"
 	ch.tooltip_text = "At the end of each round, the next fight's round"

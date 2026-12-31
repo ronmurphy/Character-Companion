@@ -41,7 +41,7 @@ Class lists: right in both years. 2024 by a script against the spell headers; 20
 | Telepathic Bond | p. 185: eight creatures, an hour, ritual | p. 168: the same | The words |  | at the table |
 | Teleportation Circle | p. 186: 10 ft across | p. 168: 5-ft radius | The words |  | at the table |
 | Tree Stride | p. 188: 500 ft, once a round | p. 170: once a turn | Concentration and the words |  | at the table |
-| Wall Of Force | p. 190: ten panels, or a dome or sphere of 10 ft | p. 172: the same | Drawn on the map before the slot is spent, and it stands there till it ends (`core/spell_walls.gd`, `ui/wall_place.gd`): a line, or a ring for the 10-foot dome; nobody walks or shoots through, everyone sees through | spell_walls | **fixed** |
+| Wall Of Force | p. 190: ten panels, or a dome or sphere of 10 ft | p. 172: the same | Drawn on the map before the slot is spent, and it stands there till it ends (`core/spell_walls.gd`, `ui/wall_place.gd`): a straight line, or a ring for the 10-foot dome; nobody walks or shoots through, everyone sees through | spell_walls | **fixed** |
 | Wall Of Stone | p. 191: ten panels, AC 15, 30 HP an inch; DEX if closed in | p. 173: the same | Drawn on the map before the slot is spent, and it stands there till it ends (`core/spell_walls.gd`, `ui/wall_place.gd`), 200 ft of it with the 3-inch panels: no way through, no sight, cover | spell_walls, duet31_fight | **partly**: Its AC 15 and 30 HP an inch, and the DEX save of one closed in, are the DM's. [M · rare] |
 
 ## What's left, the ones a table meets most often first
