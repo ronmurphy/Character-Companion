@@ -5,7 +5,7 @@
 # Controls are marked where they're built (K.tour(c, "add")); every screen rebuilds itself, so a step
 # looks its control up again on every frame. A step whose control isn't on screen is left out (Join
 # on a wide screen, where Play together is), lights ••• when a narrow bar put it there, or shows its
-# card alone in the middle (the turn strip). A tap on the lit control works where it's safe (Add, a
+# card alone in the middle (the turn strip, Moves with no table open). A tap on the lit control works where it's safe (Add, a
 # character, Maps, the tabs, Tools; PARTS' last field); elsewhere Next flashes.
 #   Tour.first_run(tree, t, no_characters)   the question, once, on a new phone
 #   Tour.welcome(tree, t)                    the question (the gear's Show me around)
@@ -38,7 +38,7 @@ const PARTS := {
 		["together", "Game night: when your DM opens a table on this Wi-Fi, it comes up here by itself, and you tap Join. Then the DM's map is here, with your token on it.", false, ""],
 		["tabs", "Your spells, skills, features, gear and notes. New spells: Add a spell, under your spells.", false, "next"],
 		["ask", "Ask: a rules question, answered from the free rules.", false, ""],
-		["", "In a fight, your turn comes up at the bottom of the screen: tap what you do, and End turn when you're done. Your potions and magic items are in Bonus and in Action › Use an object.", true, ""]],
+		["", "In a fight, your turn comes up at the bottom of the screen: tap what you do, or tap an enemy on the map, then Attack it ›. End turn when you're done. Your potions and magic items are in Bonus and in Action › Use an object.", true, ""]],
 	# The table's map, the first time a player sees it at a table (out of a fight): the upright
 	# phone's (ui/table_map.gd) or the map on its side (ui/map_view.gd); a step whose control isn't
 	# there is left out.
@@ -46,6 +46,7 @@ const PARTS := {
 		["map_back", "The table's map. Tap your token (in gold), then a square, to move it. This arrow goes back to your sheet; to leave the table, tap the table's name.", false, ""],
 		["map_hp", "Your hit points, here too: tap to change them. Rest is on your sheet.", false, ""],
 		["map_light", "Light: a torch or a lantern from your gear. With darkvision you see in the dark too, in grey.", false, ""],
+		["view", "View: the map flat, in 3D, or through your character's eyes. Only your own screen changes.", false, ""],
 		["", "In the fog you see what your token sees, and where the party has been stays in grey. In the DM's fog areas, a grove in the woods, you see only a few steps around you.", true, ""]],
 	"dm_list": [
 		["dm", "The DM starts here: your maps, the monsters and the fight. No sheet needed.", true, "go"],
@@ -62,11 +63,14 @@ const PARTS := {
 		["maps", "Your maps: switch between them here, or add one from a photo.", false, ""],
 		["rail_switch", "Prep or Play: the buttons down the left for this part of the night. Prep, for setting up; Play, for exploring. A fight brings its own; the rest are in •••.", false, ""],
 		["token", "+ Token: monsters and tokens onto the map. The star on a monster keeps it in This map, a short list for this map; + Encounter there sets who waits where. Hold a token for its menu.", false, ""],
-		["tools", "Tools: rooms, doors, fog, lights, and notes on the map only you see. The wand gets a map's walls from a colour copy an AI paints. Fog's Explore lifts as the players see; a fog area fogs just a grove in the woods.", false, "next"],
+		["tools", "Tools: rooms, doors, fog, lights, and notes on the map only you see. The wand gets a map's walls from a colour copy an AI paints. Fog's Explore lifts as the players see; a fog area fogs just a grove in the woods. The flag paints where the players start.", false, "next"],
 		["loot", "Loot: this map's loot tables. An encounter can name one, rolled when its monsters are beaten; Roll it now opens a chest at the table.", false, ""],
 		["npcs", "NPCs: the people the party meets here, with your notes and their mood. Put one on the map and everyone sees the token; a tap on it shows you the rest.", false, ""],
 		["dm_ask", "Ask: the wizard knows the table, the party and the monsters' stat blocks. It answers rules questions and rolls dice only you see.", false, ""],
+		["view", "View: the map flat, in 3D, or through a token's eyes. Only your own screen changes.", false, ""],
 		["together", "Play together: host the table. It comes up on the players' phones by itself, and they tap Join.", false, ""],
+		# Moves and the clock are there only at a table, House rules always in •••: one step for the three.
+		["moves", "Moves, while you host: the players walk one at a time, or only as far as their speed. The clock on the bar keeps the game's time, and House rules, in •••, are how your table plays. They stay as you leave them.", true, ""],
 		["fight", "Fight! Tap the room where it is (or Whole map): those in it roll initiative, and Next moves the turn on.", false, ""]],
 }
 # The part that follows each one, shown when its screen opens.

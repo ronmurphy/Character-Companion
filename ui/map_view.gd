@@ -4495,6 +4495,7 @@ func _top_bar(rec: Dictionary) -> Control:
 						K.L(m_sub, t.fb, 11, Color(t.bg.fill2, 0.8) if wk or sp else t.text2, HORIZONTAL_ALIGNMENT_CENTER)]), _moves_pop, wk or sp)
 					mvc.name = "MovesChip"
 					mvc.tooltip_text = "Outside a fight: Turns (one at a time) and Free | Speed (how far)"
+					K.tour(mvc, "moves")
 					_item(items, mvc, "Moves", "outside a fight: turns, and how far", _moves_pop, wk or sp)
 					items[-1]["more"] = neta.in_fight()
 				if neta.is_dm():
@@ -4568,6 +4569,7 @@ func _top_bar(rec: Dictionary) -> Control:
 		vc.tooltip_text = "Table view: 2D or 3D tabletop, camera and standees (hold to flip 2D / 3D)"
 		K.on_hold(vc, func(): set_view_mode("2d" if is_3d() else MapView3D.saved_last_3d()))
 		vc.mouse_filter = Control.MOUSE_FILTER_STOP
+		K.tour(vc, "view")
 		_item(items, vc, "View", "2D or 3D tabletop, camera and standees", _view_pop, on3)
 		if _my_token() >= 0:
 			var me_b := _chip(K.center(K.glyph("center", t.accent, 15)), center_me)

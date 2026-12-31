@@ -311,7 +311,7 @@ func _tour_checks(home: Control, mv: Control) -> void:
 	var marks: Array = tu.steps.map(func(s): return str(s[0])) if tu != null else []
 	# Fight! is off the bar while a fight is on (one is, here).
 	# Loot is in ••• in a fight (lit there), Ask on the fight's rail; no Prep | Play while it's on.
-	ok("tour: the DM's map part: the map chip, + Token, Tools, Loot, NPCs, Ask, Play together (no Fight! nor Prep | Play in a fight)", marks == ["maps", "token", "tools", "loot", "npcs", "dm_ask", "together"], marks)
+	ok("tour: the DM's map part: the map chip, + Token, Tools, Loot, NPCs, Ask, View, Play together, Moves (no Fight! nor Prep | Play in a fight)", marks == ["maps", "token", "tools", "loot", "npcs", "dm_ask", "view", "together", "moves"], marks)
 	if tu == null:
 		return
 	var lit := []
