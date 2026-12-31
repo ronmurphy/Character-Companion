@@ -410,7 +410,7 @@ func _fill(show: bool) -> void:
 	var chips := []
 	if Things.ALL[x.k].has("fire"):
 		var out: bool = x.get("out", false)
-		var reach: Array = Walls.LIGHTS[Things.FIRE]
+		var reach: Array = Walls.LIGHTS[Things.light_of(str(x.k))]
 		var how := "out" if out else ("burning · no light by day" if Walls.place(mv.current()) == "day" else "lit, %d/%d ft" % [reach[0], reach[1]])
 		title.append(K.center_v(K.L(how, t.fb, 12, t.text2)))
 		chips.append(["Light it" if out else "Put out", do_light])

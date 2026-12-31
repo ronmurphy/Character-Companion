@@ -11,7 +11,8 @@ const Walls := preload("res://core/walls.gd")
 
 # w, h: how many squares it takes, not turned (its front to the bottom of the map, a bed's head to the top).
 # fire: where its flame is, in squares (across, up, to the front). looks: how many shapes it comes in (art), so a wood isn't
-# one tree over and over.
+# one tree over and over. light: a fire's, when it isn't FIRE's. own: its model has its own flames, and a second one for when
+# it's out (art), so the app draws none on it.
 const ALL := {
 	"campfire": {"name": "Campfire", "w": 1, "h": 1, "fire": [0.0, 0.30, 0.0]},
 	"fireplace": {"name": "Fireplace", "w": 2, "h": 1, "fire": [0.0, 0.36, 0.05]},
@@ -30,10 +31,34 @@ const ALL := {
 	"tree": {"name": "Tree", "w": 2, "h": 2, "looks": 3},
 	"fir": {"name": "Fir", "w": 2, "h": 2, "looks": 2},
 	"bush": {"name": "Bush", "w": 1, "h": 1, "looks": 2},
+	# 2026-12-31: Panel Maker's own objects, and the pillar, coffin, well, cauldron and rack made with its kit.
+	"throne": {"name": "Throne", "w": 1, "h": 1},
+	"armor": {"name": "Suit of armor", "w": 1, "h": 1},
+	"rack": {"name": "Weapon rack", "w": 1, "h": 1},
+	"treasure": {"name": "Treasure", "w": 2, "h": 1},
+	"cauldron": {"name": "Cauldron", "w": 1, "h": 1},
+	"globe": {"name": "Globe", "w": 1, "h": 1},
+	"telescope": {"name": "Telescope", "w": 1, "h": 1},
+	"pillar": {"name": "Pillar", "w": 1, "h": 1},
+	"coffin": {"name": "Stone coffin", "w": 1, "h": 2},
+	"gravestone": {"name": "Gravestone", "w": 1, "h": 1},
+	"well": {"name": "Well", "w": 1, "h": 1},
+	"fountain": {"name": "Fountain", "w": 2, "h": 2},
+	"stall": {"name": "Market stall", "w": 2, "h": 1},
+	"signpost": {"name": "Signpost", "w": 1, "h": 1},
+	"cannon": {"name": "Cannon", "w": 2, "h": 2},
+	"wheel": {"name": "Ship's wheel", "w": 1, "h": 1},
+	"snowman": {"name": "Snowman", "w": 1, "h": 1},
+	"sled": {"name": "Sled", "w": 2, "h": 1},
+	"candles": {"name": "Candle stand", "w": 1, "h": 1, "fire": [0.0, 1.05, 0.0], "light": "candle", "own": true},
+	"pumpkin": {"name": "Pumpkin", "w": 1, "h": 1, "fire": [0.0, 0.3, 0.3], "light": "candle", "own": true},
 }
 # The order they're picked from (ui/map_furnish.gd).
 const GROUPS := [["Indoors", ["bed", "table", "chair", "bookshelf", "chest", "barrel", "crate", "altar"]],
-	["Outdoors", ["tent", "bedroll", "log", "cart", "tree", "fir", "bush"]], ["Fires", ["fireplace", "campfire"]]]
+	["Outdoors", ["tent", "bedroll", "log", "cart", "tree", "fir", "bush"]],
+	["Castle", ["throne", "armor", "rack", "treasure", "cauldron", "globe", "telescope", "pillar"]],
+	["Town", ["well", "fountain", "stall", "signpost", "gravestone", "coffin", "cannon", "wheel"]],
+	["Fires", ["fireplace", "campfire", "candles", "pumpkin"]], ["Winter", ["snowman", "sled"]]]
 # A fire's light, a core/walls.gd LIGHTS kind. Neither year's free rules give a campfire's, so this is ours: a torch's
 # (20 ft bright and 20 more dim), since a campfire is no dimmer than a torch.
 const FIRE := "torch"
@@ -111,6 +136,8 @@ static func name_of(x: Dictionary) -> String:
 # and stays when it's moved.
 static func art(x: Dictionary) -> String:
 	var k := str(x.k)
+	if ALL[k].get("own", false) and x.get("out", false) == true:
+		return k + "-out"
 	var n := posmod(str(x.get("id", "")).hash(), int(ALL[k].get("looks", 1)))
 	return k if n == 0 else "%s-%d" % [k, n + 1]
 
@@ -127,12 +154,16 @@ static func lies(x: Dictionary) -> Vector2:
 static func burns(x: Dictionary) -> bool:
 	return ALL.get(str(x.get("k", "")), {}).has("fire") and x.get("out", false) != true
 
+# Its light when it burns, a core/walls.gd LIGHTS kind.
+static func light_of(k: String) -> String:
+	return str(ALL[k].get("light", FIRE))
+
 # The light of the fires that burn, as core/walls.gd lights_of has the lights put down.
 static func lights(rec: Dictionary) -> Array:
 	var out := []
 	for x in of(rec):
 		if fits(x) and burns(x):
-			out.append({"at": x.at, "k": FIRE})
+			out.append({"at": x.at, "k": light_of(str(x.k))})
 	return out
 
 # How many squares across and down as it lies: turned a quarter, its sides swap; at a slant, what it reaches over (to half a square).

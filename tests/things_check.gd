@@ -12,7 +12,7 @@ const Net := preload("res://core/table_net.gd")
 const MP := preload("res://core/map_photo.gd")
 const K := preload("res://ui/kit.gd")
 const Furnish := preload("res://ui/map_furnish.gd")
-const ALL := 210
+const ALL := 215
 
 var ran := 0
 var failed := 0
@@ -67,7 +67,7 @@ func _map() -> Dictionary:
 		"grid": {"x": 0.0, "y": 0.0, "w": 1.0 / 20.0, "h": 1.0 / 12.0, "across": 20, "down": 12, "feet": 5}}
 
 func _list() -> void:
-	var got := Things.clean([_thing("a", "bed", 4.5, 5), "junk", {"k": "bed"}, _thing("b", "throne", 1, 1), {"id": "c", "k": "chest", "at": [1.5]},
+	var got := Things.clean([_thing("a", "bed", 4.5, 5), "junk", {"k": "bed"}, _thing("b", "unicorn", 1, 1), {"id": "c", "k": "chest", "at": [1.5]},
 		{"id": "d", "k": "chest", "at": ["x", 1]}, {"id": "e", "k": "chest", "at": [NAN, 1]}, {"id": "f", "k": "chest", "at": [1.5, 1.5], "turn": "round"},
 		_thing("a", "chest", 6.5, 3.5, 450), _thing("g", "campfire", 7.5, 5.5).merged({"out": true}), _thing("h", "chair", 3.5, 3.5, -90).merged({"out": true, "secret": "x"})])
 	ok("1. a list from the table: only the well-formed", got.map(func(x): return x.k) == ["bed", "chest", "campfire", "chair"], got)
@@ -317,11 +317,13 @@ func _art() -> void:
 	for k in Things.ALL:
 		for n in int(Things.ALL[k].get("looks", 1)):
 			arts.append([k, k if n == 0 else "%s-%d" % [k, n + 1]])
+		if Things.ALL[k].get("own", false):
+			arts.append([k, k + "-out"])
 	for a in arts:
 		var s := Things.size_of(a[0])
 		var k: String = a[1]
 		var m := MapThings.mesh(k)
-		if MapThings.picture(k) == null or MapThings.icon(k) == null or m == null or m.get_surface_count() != 1:
+		if MapThings.picture(k) == null or MapThings.icon(a[0] if k.ends_with("-out") else k) == null or m == null or m.get_surface_count() != 1:
 			bad.append(k)
 			continue
 		var b := m.get_aabb()
@@ -329,7 +331,7 @@ func _art() -> void:
 			bad.append([k, b])
 		if absf(MapThings.picture(k).get_width() / MapThings.PX - s.x) > 0.01:
 			bad.append([k, MapThings.picture(k).get_size()])
-	ok("7. every kind has its picture, its icon and its model: one piece, in colour, on the floor, within its squares", bad.is_empty() and Things.ALL.size() == 17 and arts.size() == 21, bad)
+	ok("7. every kind has its picture, its icon and its model: one piece, in colour, on the floor, within its squares", bad.is_empty() and Things.ALL.size() == 37 and arts.size() == 43, bad)
 	var whole := arts.filter(func(a): return RenderingServer.mesh_get_surface(MapThings.mesh(a[1]).get_rid(), 0).get("lods", []).is_empty())
 	ok("7. each model has coarser ones for when it's small on the screen", whole.is_empty(), whole)
 	# A tree's shape comes from its id: every one of them turns up, and it's the same after a move and on the other screens.
@@ -343,6 +345,17 @@ func _art() -> void:
 		same = same and Things.art(there) == Things.art(x)
 	ok("7. trees, firs and bushes come in every shape, each piece's own on every screen", seen.size() == 7 and same, seen.keys())
 	ok("7. …a bed is a bed", Things.art(Things.make("bed", Vector2(4, 4))) == "bed")
+	var listed := []
+	for g in Things.GROUPS:
+		listed.append_array(g[1])
+	ok("7. every kind can be picked, once", listed.size() == Things.ALL.size() and Things.ALL.keys().all(func(k): return listed.count(k) == 1), listed)
+	# A candle stand and a pumpkin: a candle's light, and flames of their own.
+	for k in ["candles", "pumpkin"]:
+		var x := Things.make(k, Vector2(4.5, 4.5))
+		var lit := Things.lights({"things": [x]})
+		x["out"] = true
+		ok("7. %s: lit as a candle; put out, no light and its other model" % k, lit == [{"at": [4.5, 4.5], "k": "candle"}] and Things.lights({"things": [x]}).is_empty() and Things.art(x) == k + "-out" and Things.clean([x])[0].get("out", false), [lit, Things.art(x)])
+	ok("7. …a campfire is a torch's, and looks the same put out", Things.lights({"things": [Things.make("campfire", Vector2(4, 4))]})[0].k == "torch" and Things.art(Things.make("campfire", Vector2(4, 4)).merged({"out": true})) == "campfire")
 
 func _on_the_map() -> void:
 	K.S = 1.0
@@ -961,6 +974,14 @@ func _size_3d(mv, v3) -> void:
 	ok("20. in 3D: twice as big", big.scale.is_equal_approx(Vector3.ONE * 2) and n.scale.is_equal_approx(Vector3.ONE * 2), [big.scale, n.scale])
 	var omni: OmniLight3D = n.get_node("TorchOmni")
 	ok("20. …a big fire lights as far as a small one", omni.omni_range == reach and omni.global_basis.get_scale().is_equal_approx(Vector3.ONE) and Things.lights(mv.current()) == [{"at": fire.at, "k": Things.FIRE}], [omni.omni_range, omni.global_basis.get_scale()])
+	mv.current()["things"].append(_thing("stand", "candles", 9.5, 9.5))
+	v3.mark_dirty()
+	await frames(3)
+	var stand: Node3D = v3._things_root.get_children().filter(func(m): return m is MeshInstance3D and m.position == Vector3(9.5, 0, 9.5))[0]
+	ok("20. …a candle stand has its own flames, and a small light", stand.find_child("Fire", true, false) == null and v3._things_root.get_child(0).find_child("Fire", true, false) != null and stand.get_node("TorchOmni").omni_range < reach, stand.get_children())
+	mv.current()["things"].pop_back()
+	v3.mark_dirty()
+	await frames(3)
 	var high: float = MapThings.top(mv.current()["things"].back())
 	var tip: Vector2 = v3.world_to_screen(Vector3(5, high - 0.3, 9))
 	ok("20. …a tap on a big tree's top is that tree", high > 3.0 and v3.pick_thing_at(tip) == 3, [high, v3.pick_thing_at(tip)])

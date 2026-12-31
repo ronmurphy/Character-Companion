@@ -9,7 +9,14 @@ const Lighten := preload("res://core/lighten.gd")
 const PX := 128.0
 # These look the same with half their triangles (the user, 2026-12-27: "with our polygon optimizer"). Not tree-2 and tree-3
 # (a dent in the trunk) or bush-2 (its berries go).
-const HALF := ["tree", "fir", "fir-2", "bush"]
+const HALF := ["tree", "fir", "fir-2", "bush", "stall", "treasure"]
+# The pieces of 2026-12-31 (Panel Maker's own objects, and five of ours made with its kit): how much bigger they are here,
+# where they stood small beside a figure, or smaller (a pillar as high as our walls).
+const FIT := {"fountain": 1.45, "cannon": 1.9, "sled": 1.9, "treasure": 1.25, "pumpkin": 1.5, "globe": 1.3, "candles": 0.95, "pillar": 0.76, "coffin": 0.97, "well": 0.92}
+# Seen leaning back a little in the picture from above, or they'd be a line or a dot.
+const LEAN := ["bookshelf", "fireplace", "gravestone", "signpost", "armor", "snowman", "candles", "wheel", "telescope", "throne", "globe", "rack", "stall", "pumpkin", "well", "pillar"]
+# These have a second model, ID-out, for when they're out: the flames gone, or the face dark (what glows, in this colour).
+const OUT := {"candles": Color(0, 0, 0, 0), "pumpkin": Color("#4a2410")}
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -28,18 +35,24 @@ func _run() -> void:
 			continue
 		var n: Node3D = doc.generate_scene(st)
 		root.add_child(n)
-		var mesh := one_mesh(n)
+		# three.js writes its colours linear, as glTF asks; the clay pieces' are as they look.
+		var linear := "THREE" in str(st.json.get("asset", {}).get("generator", ""))
+		for out in ([false, true] if OUT.has(id) else [false]):
+			var mesh := one_mesh(n, float(FIT.get(id, 1.0)), linear, OUT[id] if out else null)
+			var as_id: String = id + ("-out" if out else "")
+			var light := Lighten.mesh(mesh, 0.5 if id in HALF else 1.0)
+			var err := ResourceSaver.save(light, a[1].path_join(as_id + ".res"), ResourceSaver.FLAG_COMPRESS)
+			var box := mesh.get_aabb()
+			print("%s: saved %s, %d triangles of %d, %s at %s" % [as_id, error_string(err), Lighten.count(light), Lighten.count(mesh), box.size.snapped(Vector3.ONE * 0.01), box.position.snapped(Vector3.ONE * 0.01)])
+			await _picture(mesh, a[1].path_join(as_id + ".png"), id, true)
+			if not out:
+				await _picture(mesh, a[1].path_join(id + "-icon.png"), id, false)
 		n.queue_free()
-		var light := Lighten.mesh(mesh, 0.5 if id in HALF else 1.0)
-		var err := ResourceSaver.save(light, a[1].path_join(id + ".res"), ResourceSaver.FLAG_COMPRESS)
-		var box := mesh.get_aabb()
-		print("%s: saved %s, %d triangles of %d, %s at %s" % [id, error_string(err), Lighten.count(light), Lighten.count(mesh), box.size.snapped(Vector3.ONE * 0.01), box.position.snapped(Vector3.ONE * 0.01)])
-		await _picture(mesh, a[1].path_join(id + ".png"), id, true)
-		await _picture(mesh, a[1].path_join(id + "-icon.png"), id, false)
 	quit()
 
-# All its parts as one surface, so a piece is drawn in one go.
-static func one_mesh(n: Node3D) -> ArrayMesh:
+# All its parts as one surface, so a piece is drawn in one go. fit: this much bigger, and then its middle on its spot and
+# nothing far under the floor. linear: its colours are. out: what glows gets this colour instead (see-through: it's left out).
+static func one_mesh(n: Node3D, fit := 1.0, linear := false, out = null) -> ArrayMesh:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
@@ -47,8 +60,12 @@ static func one_mesh(n: Node3D) -> ArrayMesh:
 		for i in mi.mesh.get_surface_count():
 			var arr: Array = mi.mesh.surface_get_arrays(i)
 			var cs: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+			var m = mi.get_active_material(i)
+			var glows: bool = m is BaseMaterial3D and m.emission_enabled
+			if glows and out != null and out.a == 0.0:
+				continue
 			for k in cs.size():
-				cs[k] = toned(cs[k])
+				cs[k] = out if glows and out != null else toned(cs[k].linear_to_srgb() if linear else cs[k])
 			var bare := []
 			bare.resize(Mesh.ARRAY_MAX)
 			for k in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_INDEX]:
@@ -57,7 +74,20 @@ static func one_mesh(n: Node3D) -> ArrayMesh:
 			var am := ArrayMesh.new()
 			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, bare)
 			tool.append_from(am, 0, xf)
-	return tool.commit()
+	if not linear:
+		return tool.commit()
+	var all := tool.commit_to_arrays()
+	var pts: PackedVector3Array = all[Mesh.ARRAY_VERTEX]
+	var box := AABB(pts[0], Vector3.ZERO)
+	for p in pts:
+		box = box.expand(p)
+	var mid := box.get_center()
+	for k in pts.size():
+		pts[k] = Vector3((pts[k].x - mid.x) * fit, maxf(pts[k].y * fit, -0.02), (pts[k].z - mid.z) * fit)
+	all[Mesh.ARRAY_VERTEX] = pts
+	var done := ArrayMesh.new()
+	done.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, all)
+	return done
 
 # Our colours for a corner's.
 static func toned(c: Color) -> Color:
@@ -93,10 +123,10 @@ func _picture(mesh: Mesh, to: String, id: String, top: bool) -> void:
 	vp.add_child(cam)
 	if top:
 		# Tall ones lean back a little, so the books and the hearth show (else a plain plank).
-		var lean := 38.0 if id in ["bookshelf", "fireplace"] else 0.0
+		var lean := 38.0 if id in LEAN else 0.0
 		cam.size = sq.y
 		if lean > 0.0:
-			vp.size = Vector2i(256, 192)
+			vp.size = Vector2i(int(sq.x * PX), 192)
 			cam.size = 192.0 / PX
 		cam.rotation_degrees = Vector3(-90 + lean, 0, 0)
 		cam.position = (box.get_center() if lean > 0.0 else Vector3.ZERO) + cam.basis.z * 10.0

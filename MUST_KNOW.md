@@ -287,7 +287,9 @@ using it. Reliability matters more than new features: a bad night can lose the t
   what a spell or an attack says). Rules still hold for it: a spell's area sends it to the DM as `"unseen"`, and
   leaving its reach asks the DM quietly (`ui/map_view.gd` `_opp_hush`).
 - **Furniture on a map** (`core/things.gd`, 2026-12-27): `rec.things`, sent beside the lights, only drawn (it blocks
-  nothing yet). A fire that burns is a light in `MapShade.light_list`, not in `Walls.lights_of`. Anything new that
+  nothing yet). A new piece: a line in `ALL` and in `GROUPS`, and its art by `tools/bake_things.gd` (then its `.import`
+  files need `mipmaps/generate=true`). A build that doesn't know a piece drops it (`clean`), and a host's list goes to
+  everyone, so new pieces need the new build on every device. A fire that burns is a light in `MapShade.light_list`, not in `Walls.lights_of`. Anything new that
   lies on the 2D map must also be drawn in `MapShade.under`, or a player with darkvision never sees it.
   The DM's hands on it are `ui/map_furnish.gd`: Tools › Furniture, or hold a square, "Put here"; the tapped piece has a
   ring, a knob to turn it and a card. In 3D, two or more with the same art in a block are one MultiMesh (a wood), and a tall piece in

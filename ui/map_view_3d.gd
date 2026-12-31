@@ -1859,11 +1859,12 @@ func _sync_things(rec: Dictionary) -> void:
 		if not Things.burns(x) or looks[i] == "memo":
 			continue
 		var f: Array = Things.ALL[x.k].fire
-		var fire := _build_fire(0.7 if x.k == "fireplace" else 1.0)
-		fire.position = Vector3(f[0], f[1], f[2])
-		n.add_child(fire)
+		if not Things.ALL[x.k].get("own", false):
+			var fire := _build_fire(0.7 if x.k == "fireplace" else 1.0)
+			fire.position = Vector3(f[0], f[1], f[2])
+			n.add_child(fire)
 		if not day:
-			var omni := _torch_omni(float(Walls.LIGHTS[Things.FIRE][1]) / maxf(5.0, float(MP.feet(rec))))
+			var omni := _torch_omni(float(Walls.LIGHTS[Things.light_of(str(x.k))][1]) / maxf(5.0, float(MP.feet(rec))))
 			omni.position = Vector3(f[0], float(f[1]) + 0.5, float(f[2]) + 0.3)
 			omni.scale /= Things.big(x)  # (it lights as far at any size)
 			n.add_child(omni)

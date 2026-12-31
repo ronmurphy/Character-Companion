@@ -34,7 +34,7 @@ static func draw(c: CanvasItem, list: Array, o: Vector2, one: Vector2, view: Rec
 	c.draw_set_transform(Vector2.ZERO)
 	if fires:
 		for x in list:
-			if Things.burns(x) and view.grow(one.x).has_point(o + Things.at_of(x) * one):
+			if Things.burns(x) and not Things.ALL[x.k].get("own", false) and view.grow(one.x).has_point(o + Things.at_of(x) * one):
 				load("res://ui/fx/map_shade.gd").flame(c, o + Things.at_of(x) * one, one.x * 0.3 * Things.big(x), false)
 
 # ---------- in 3D ----------
