@@ -6575,11 +6575,13 @@ func _attack_chip(tk: Dictionary) -> Control:
 		return null  # fighting in another room's fight (the party split)
 	var already := str(tk.get("id", "")) != "" and str(toks[mine].get("target", "")) == str(tk.id)
 	var j := _sel
-	var stop := _chip(K.L("Stop targeting", t.fb, 13, t.text), func():
-		aim(_my_token(), -1)
-		_show_token_bar())
-	stop.name = "StopTargeting"
-	stop.tooltip_text = "Your token aims at nobody: its dot comes off"
+	var stop: Control = null
+	if already:
+		stop = _chip(K.L("Stop targeting", t.fb, 13, t.text), func():
+			aim(_my_token(), -1)
+			_show_token_bar())
+		stop.name = "StopTargeting"
+		stop.tooltip_text = "Your token aims at nobody: its dot comes off"
 	if netm != null and netm.is_my_turn():
 		var go := _chip(K.L("Attack it ›", t.fb, 13, t.bg.fill2), func():
 			if not already:

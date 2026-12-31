@@ -227,6 +227,16 @@ func _run() -> void:
 	await tap("Add what it does from a rulebook")
 	mq = root.find_child("MakeQuick", true, false)
 	ok("the level-up window opens the page, with the feat's name", mq != null and mq.book.d.name == "Long Reach" and mq.book.d.kind == "feats")
+	var bk = mq.book
+	var d_was: Dictionary = bk.d
+	var left := Node.get_orphan_node_ids().size()
+	for x in [["feats", "2014", [{"name": "Long Reach", "text": "You reach further.", "level": 1}]], ["backgrounds", "2024", []]]:
+		bk.d = d_was.duplicate(true)
+		bk.d.merge({"kind": x[0], "year": x[1], "traits": x[2]}, true)
+		for y in bk._traits():
+			y.free()
+		ok("the page's words, %s %s: nothing left behind" % [x[1], x[0]], Node.get_orphan_node_ids().size() == left, Node.get_orphan_node_ids().size() - left)
+	bk.d = d_was
 	await tap("+ Its words")
 	words("You reach further.")
 	await tap("+5 speed")

@@ -366,6 +366,13 @@ func _run() -> void:
 	for x in [["ho", 18], ["mi", 10], ["g2", 8], ["bc", 5], ["np", 4], ["g3", 3]]:
 		net.fight_op({"op": "init", "id": x[0], "total": x[1]})
 	net.fight_op({"op": "next"})
+	await _frames(4)
+	var left := Node.get_orphan_node_ids().size()
+	tu._end_fight()
+	await _frames(4)
+	tu._close_pop()
+	await _frames(4)
+	ok("End the fight with nothing to share yet, then Not yet: nothing left behind", Node.get_orphan_node_ids().size() <= left, Node.get_orphan_node_ids().size() - left)
 	tu._end_fight()
 	await _frames(4)
 	tap(tu._pop.find_child("Fate_all_surrendered", true, false))

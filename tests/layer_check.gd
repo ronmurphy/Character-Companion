@@ -127,6 +127,20 @@ func _initialize() -> void:
 	if cbox != null:
 		cbox.free()
 	ok("…nothing left behind", Node.get_orphan_node_ids().size() == orphans, Node.get_orphan_node_ids().size() - orphans)
+	# The same with the laptop's console of 2026-12-30: "60 RIDs of type CanvasItem were leaked", a round icon for each
+	# row that shows none (a Multiattack), and the Send row of a hit on nobody's sheet, at each redraw of the card.
+	var bstat: Dictionary = load("res://core/monsters.gd").stats("brown-bear")
+	var multi: Array = bstat.actions.filter(func(x): return str(x.name) == "Multiattack")
+	orphans = Node.get_orphan_node_ids().size()
+	var mrow: Control = DmCard._attack_row(mv, gob, bstat, multi[0], 0, {"target": "Eri", "lines": [], "typing": -1}) if multi.size() else null
+	ok("a Multiattack's row: made", mrow != null)
+	if mrow != null:
+		mrow.free()
+	ok("…nothing left behind", Node.get_orphan_node_ids().size() == orphans, Node.get_orphan_node_ids().size() - orphans)
+	var srow: Control = DmCard._send_row(mv, gob, {"target": "Wolf", "send": {"dmg": 5, "to": "Wolf", "to_dev": "", "to_id": "w1", "attack": "Scimitar", "type": "slashing"}})
+	if srow != null:
+		srow.free()
+	ok("a hit on a token with no sheet, nothing to send: nothing left behind", Node.get_orphan_node_ids().size() == orphans, Node.get_orphan_node_ids().size() - orphans)
 	var texts: Array = box.find_children("*", "Label", true, false).map(func(x): return x.text) if box != null else []
 	ok("the box: the facts, each attack's way, no switch picked", box.find_children("Adv_*", "", true, false).all(func(c): return c.get_meta("on") == false) and "Eri is prone, 4 squares away" in texts and "Scimitar: advantage (Eri is prone, within 5 ft.)" in texts
 		and "Shortbow: disadvantage (Eri is prone, more than 5 ft. away)" in texts, texts)

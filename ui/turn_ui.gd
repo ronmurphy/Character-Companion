@@ -1109,9 +1109,10 @@ func _turn_panel(m: Dictionary) -> Control:
 	# the card only its stat block), then its attacks.
 	var again := func(): _dirty = true
 	v.add_child(DmCard.target_chips(_map, me, again))
-	var mvl: Control = DmCard.move_line(_map, me, again)
-	if mvl != null and (rem == null or _map.held_by(me) == ""):  # held: the reminder has said so
-		v.add_child(mvl)
+	if rem == null or _map.held_by(me) == "":  # held: the reminder has said so
+		var mvl: Control = DmCard.move_line(_map, me, again)
+		if mvl != null:
+			v.add_child(mvl)
 	v.add_child(DmCard.turn_panel(_map, me))
 	var p := K.P({"fill": Color(t.accent, 0.07), "radius": 10, "border": Color(t.accent, 0.55), "bw": 1.0}, v, [8, 6, 8, 8])
 	p.name = "MonsterTurn"
@@ -1316,8 +1317,10 @@ func _end_fight(why := "", clear := false) -> void:
 		fit.call()
 		foes.minimum_size_changed.connect(fit)
 		body.append(fsc)
-	if share.on:
-		body.append(sum)
+	else:
+		foes.free()
+	sum.visible = share.on  # (in the card either way: the rows write in it, and it goes when the card goes)
+	body.append(sum)
 	# With another fight waiting (the party split), which one (the gauntlet, 2026-12-15).
 	var title := "End %s?" % Fight.label(net.fight) if not net.held.is_empty() else "End the fight?"
 	# The UI audit #8 (the user's pick B, 2026-12-20: mockups/shots/app/ui-audit-08-end-fight.jpg): End
@@ -3103,6 +3106,7 @@ func _spare_out() -> bool:
 		if _out_of_reach(e, r, r > 5) == "":
 			flow.add_child(_chip(str(e.name), _spare_send.bind(str(e.dev)), true, 14))
 	if flow.get_child_count() == 0:
+		flow.free()
 		return false
 	_popup("Spare the Dying: who?", [K.L("If they're down at 0 HP, they become Stable on their own phone (%s)." % ("touch" if r <= 5 else "within %d ft" % r), t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), flow], [], false)
 	return true
@@ -3289,6 +3293,7 @@ func _help_ally(q: String, fn: Callable, foe := "") -> void:
 		flow.add_child(_chip(str(e.get("name", "?")) + (" · %d ft" % int(g.ft) if not g.is_empty() else ""), fn.bind(e), true, 14))
 	var body: Array = [flow]
 	if flow.get_child_count() == 0:
+		flow.free()
 		body = [K.L("Nobody else in this fight plays from a device.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})]
 	_popup(q, body, [["Just mark it", _help_mark]], false)
 

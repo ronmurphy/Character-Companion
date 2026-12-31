@@ -12,7 +12,7 @@ const Net := preload("res://core/table_net.gd")
 const MP := preload("res://core/map_photo.gd")
 const K := preload("res://ui/kit.gd")
 const Furnish := preload("res://ui/map_furnish.gd")
-const ALL := 206
+const ALL := 210
 
 var ran := 0
 var failed := 0
@@ -710,7 +710,15 @@ func _many_tool(mv, net) -> void:
 		st.many.area(PackedVector2Array([Vector2(11, 3), Vector2(14, 3), Vector2(14, 7), Vector2(11, 7)]))
 		await frames(2)
 		ok("11. a phone, %d wide: the rows beside the strip, the card in them" % sz.x, rows_fit and st.many.find_child("FillCard", true, false) == null and st._fog_bar.find_child("Fill_Again", true, false) != null and st._fog_bar.get_rect().end.x <= st._strip.position.x + 1.0, [st._fog_bar.get_rect(), st._strip.position, rows_fit])
+		var left := Node.get_orphan_node_ids().size()
+		for x in st.many.rows(600.0, true):  # one row, the card's
+			x.free()
+		ok("11. …the card in one row: nothing left behind", Node.get_orphan_node_ids().size() == left, Node.get_orphan_node_ids().size() - left)
 		await hit.call("Fill_Undo")
+		left = Node.get_orphan_node_ids().size()
+		for x in st.many.rows(600.0, true):
+			x.free()
+		ok("11. …the tool's own in one row: nothing left behind", Node.get_orphan_node_ids().size() == left, Node.get_orphan_node_ids().size() - left)
 		ok("11. …Undo there: the rows are back", Things.of(rec) == was and st._fog_bar.find_child("How_fill", true, false) != null)
 	mv.size = size_was
 	await frames(2)

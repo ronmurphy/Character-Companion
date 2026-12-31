@@ -128,8 +128,8 @@ static func _given(mv, net, r: Dictionary) -> Control:
 	var id := str(r.id)
 	var v := K.VB(6)
 	var asking: bool = str(mv.get_meta("rw_ask", "")) == id
-	var head := K.VB(2, [K.L("%s · given out" % str(r.get("title", "A fight")), t.fb, 14, t.text), K.L(given_text(r), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 	if not asking:
+		var head := K.VB(2, [K.L("%s · given out" % str(r.get("title", "A fight")), t.fb, 14, t.text), K.L(given_text(r), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 		var tb: Control = mv._chip(K.L("Take back", t.fb, 13, t.text), func():
 			mv.set_meta("rw_ask", id)
 			net.rewards_changed.emit())
@@ -339,10 +339,12 @@ static func _adder(mv, r: Dictionary, kind: String, hint: String, done: Callable
 	var le := K.field(LineEdit.new(), t, 14, 8)
 	le.placeholder_text = hint
 	le.name = {"loot": "LootField", "claim": "ClaimField"}.get(kind, "XpWhat")
-	var n := K.field(LineEdit.new(), t, 14, 8)
-	n.placeholder_text = "XP"
-	n.name = "XpN"
-	n.custom_minimum_size.x = 70 * K.S
+	var n: LineEdit = null  # the XP's box; loot has none
+	if kind == "xp":
+		n = K.field(LineEdit.new(), t, 14, 8)
+		n.placeholder_text = "XP"
+		n.name = "XpN"
+		n.custom_minimum_size.x = 70 * K.S
 	var add := func():
 		if kind == "xp":
 			var x := int(n.text.strip_edges()) if n.text.strip_edges().is_valid_int() else 0
@@ -354,7 +356,8 @@ static func _adder(mv, r: Dictionary, kind: String, hint: String, done: Callable
 	var ok: Control = mv._chip(K.L("Add", t.fb, 13, t.bg.fill2), add, true)
 	ok.name = {"loot": "LootAdd", "claim": "ClaimAdd"}.get(kind, "XpAdd")
 	le.text_submitted.connect(func(_s): add.call())
-	n.text_submitted.connect(func(_s): add.call())
+	if n != null:
+		n.text_submitted.connect(func(_s): add.call())
 	var line := K.HB(6, [K.expand(le)] + ([n] if kind == "xp" else []) + [ok])
 	line.visible = false
 	var open: Control = mv._chip(K.L({"xp": "+ XP for something else", "claim": "+ Add to the claim"}.get(kind, "+ Add loot"), t.fb, 12, t.accent), func():

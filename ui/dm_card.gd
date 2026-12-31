@@ -677,9 +677,11 @@ static func _attack_row(mv, tk: Dictionary, st: Dictionary, a: Dictionary, idx: 
 		var cvl := K.L(cov_row if under else Cover.chip_words(int(am_row.get("cover", 0))), t.fb, 11, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 		cvl.name = "RowCover"
 		names.add_child(cvl)
-	var icon := K.P({"fill": Color(kcol, 0.16), "radius": 15, "border": kcol, "bw": 1.5}, K.center(K.glyph("ranged" if kind == "ranged" else "melee", kcol, 18)), [4, 4, 4, 4])
 	var row := K.HB(6, [K.expand(names)])
 	if kind != "":
+		# (Made only when it's used: made for every row, a Multiattack's stayed until the app closed, one more at each
+		# redraw of the card: the laptop's console, 2026-12-30, "60 RIDs of type CanvasItem were leaked".)
+		var icon := K.P({"fill": Color(kcol, 0.16), "radius": 15, "border": kcol, "bw": 1.5}, K.center(K.glyph("ranged" if kind == "ranged" else "melee", kcol, 18)), [4, 4, 4, 4])
 		row.add_child(K.center_v(icon))
 		row.move_child(row.get_child(-1), 0)
 	var btns: Container = row
@@ -2478,16 +2480,16 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 	var to_name := str(send.get("to", state.target))
 	var to_dev := str(send.get("to_dev", state.get("target_dev", "")))
 	var to_id := str(send.get("to_id", tk.get("target", "")))
-	var row := K.HB(6)
 	if state.has("sent"):  # kept after the target clears (a monster down), so Undo stays
+		if int(send.dmg) <= 0 and str(state.get("goes_sent", {}).get("id", "")) == str(state.sent):  # nothing but its save was sent
+			return _goes_row(mv, state, net, to_name)
+		var was_sent := K.HB(6)
 		var e: Dictionary = net.log_entry(str(state.sent))
 		var undone: bool = e.get("undone", false)
 		var said := "Undone" if undone else ("%s took %d%s" % [to_name, int(e.get("taken", send.dmg)), (" (%s)" % e.note) if str(e.get("note", "")) != "" else ""] if e.has("taken") else "Sent %d to %s" % [int(send.dmg), to_name])
-		row.add_child(K.center_v(K.L(said, t.fb, 13, t.text2 if undone else t.success, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))
-		if int(send.dmg) <= 0 and str(state.get("goes_sent", {}).get("id", "")) == str(state.sent):  # nothing but its save was sent
-			return _goes_row(mv, state, net, to_name)
+		was_sent.add_child(K.center_v(K.L(said, t.fb, 13, t.text2 if undone else t.success, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})))
 		if not undone:
-			row.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 13, t.text), func():
+			was_sent.add_child(K.center_v(mv._chip(K.L("Undo", t.fb, 13, t.text), func():
 				net.fix_hit(str(state.sent), -1, "Undo")
 				if state.has("goes_sent"):  # its save too: rolled already, or not to roll any more
 					net.fix_hit(str(state.goes_sent.id), -1, "Undo")
@@ -2496,8 +2498,8 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 				mv._show_token_bar())))
 			var gr := _goes_row(mv, state, net, to_name)
 			if gr != null:
-				return K.VB(6, [row, gr])
-		return row
+				return K.VB(6, [was_sent, gr])
+		return was_sent
 	if to_dev == "":
 		return _grab_row(mv, tk, send, net, to_name, to_id)
 	# Hit or miss: the roll against the AC decides, ticked; the DM may overrule it either way (the
@@ -2527,6 +2529,7 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 				sp.name = "Splash"
 				col.add_child(K.HB(0, [sp, K.expand(K.gap(0))]))
 			return col
+	var row := K.HB(6)
 	col.add_child(row)
 	var go := func(d: Dictionary):
 		var few: bool = MonsterSaves.few(send.get("rec", {}), net.sheet_for(to_dev))  # 2024's Nightmare: asleep, not hurt

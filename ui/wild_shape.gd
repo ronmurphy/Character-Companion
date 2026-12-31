@@ -105,8 +105,8 @@ func _ready() -> void:
 				K.center_v(_btn("Leave the shape", false, _leave, "LeaveShape"))]), [12, 8, 12, 8])
 		v.add_child(leave)
 	_forms = K.VB(6)
-	if Play.forms_known(ch) > 0:
-		v.add_child(_forms)
+	_forms.visible = Play.forms_known(ch) > 0
+	v.add_child(_forms)
 	var beasts := Play.wild_beasts(ch)
 	# A search box when the list is long (a Moon druid at level 6 has some 30 beasts, three a row).
 	if beasts.size() > 9:
@@ -123,9 +123,8 @@ func _ready() -> void:
 	# Land / Water (the user, 2026-12-09: sea beasts topped the list, no use on land). The search
 	# looks through both.
 	_wheres = K.HB(6)
-	if beasts.any(func(b): return b.water) and beasts.any(func(b): return not b.water):
-		v.add_child(_wheres)
-	_kinds()
+	v.add_child(_wheres)
+	_kinds()  # (shown only when there are both)
 	_none = K.L("No beast by that name you can become.", t.fb, 13, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	_none.visible = false
 	v.add_child(_none)

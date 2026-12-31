@@ -371,14 +371,14 @@ func _traits() -> Array:
 	if not one or d.traits.is_empty():
 		var add: String = {"species": "+ Another trait" if d.traits.size() else "+ A trait", "backgrounds": "+ Its feature", "subclasses": "+ Another feature" if d.traits.size() else "+ A feature", "feats": "+ Its words"}[d.kind]
 		if d.kind == "backgrounds" and d.year == "2024":
-			return [q._cap(word), q._dim("A 2024 background has a feat in its place.")]
+			return out + [q._dim("A 2024 background has a feat in its place.")]
 		var x := K.P({}, q._l(add, 15, t.accent), [0, 7, 14, 7])
 		x.set_meta("say", add)
 		out.append(K.HB(0, [K.on_tap(x, func():
 			d.traits.append(BP.trait_of({"name": "", "text": "", "level": BP.start_of(d.year, d["class"]) if d.kind == "subclasses" else 1}))
 			_open_trait(d.traits.size() - 1)), K.expand(K.gap(0))]))
 	elif out.size() > 1:
-		out.pop_back()
+		out.pop_back().free()  # the line under the last one
 	return out
 
 func _open_trait(i: int) -> void:

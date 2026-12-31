@@ -863,16 +863,16 @@ func _info_sheet(title: String, col: Color, text: String, buttons: Array) -> Con
 	v.add_child(K.L(text, t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	# Three buttons: the first gets its own row (the long "Roll CON save +2"), the rest share one. One with a fourth
 	# thing in it (true) has a row of its own too.
-	var first := K.HB(10)
+	var first: HBoxContainer = K.HB(10) if buttons.size() > 2 else null
 	var row := K.HB(10)
-	if buttons.size() > 2:
+	if first != null:
 		v.add_child(first)
 	v.add_child(row)
 	var holder := _sheet(v)
 	for i in buttons.size():
 		var b: Array = buttons[i]
 		var fn: Callable = b[2]
-		var line := first if buttons.size() > 2 and i == 0 else row
+		var line := first if first != null and i == 0 else row
 		if b.size() > 3 and b[3]:
 			line = K.HB(10)
 			v.add_child(line)
@@ -2257,10 +2257,9 @@ func _attacks_card() -> Control:
 			sub += " · " + amw
 		if not GearUse.coat_on(ch, str(a.name)).is_empty():
 			sub += " · poisoned"
-		var sub_l: Control = K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})
 		var off: bool = a.kind == "unarmed" and note.begins_with("Martial Arts is off")
-		if off:  # a monk's: which thing does it, whole
-			sub_l = K.L(sub + " · " + note, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
+		# (off, a monk's: which thing does it, whole)
+		var sub_l: Control = K.L(sub + ((" · " + note) if off else ""), t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true} if off else {"clip": true})
 		if a.has("hands") or a.has("mastTag") or a.has("handsNo") or (a.has("fist") and not off):
 			sub_l = K.HB(6, [sub_l])
 			if a.has("fist"):

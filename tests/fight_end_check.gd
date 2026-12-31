@@ -535,6 +535,12 @@ func _run() -> void:
 		await frames(2)
 		var ai = mv.find_child("AttackIt", true, false)
 		eq("UI audit #5: my turn, the goblin tapped: Attack it ›, no Target it", [net.is_my_turn(), ai != null, mv.find_child("TargetIt", true, false) == null], [true, true, true])
+		var left5 := Node.get_orphan_node_ids().size()
+		var chip5: Control = mv._attack_chip(mv._tokens()[mv._token_index("g1")])
+		var made5 := chip5 != null
+		if made5:
+			chip5.free()
+		eq("a creature tapped that isn't your target: its button, and nothing left behind", [made5, Node.get_orphan_node_ids().size() - left5], [true, 0])
 		if ai != null:
 			_tap(ai)
 		await frames(3)

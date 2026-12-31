@@ -48,10 +48,16 @@ func rows(room: float, one_row := false) -> Array:
 	var t: Dictionary = st.mv.t
 	if _in_bar() and mine():
 		var said := _card_parts()
-		return [K.HB(8, said[0].slice(0, 1) + [said[1]] + said[0].slice(-1))] if one_row else [K.HB(8, said[0]), said[1]]
-	var head := K.L("PUT DOWN", t.fb, 11, t.text2)
-	head.custom_minimum_size.x = 76 * K.S
-	var groups := [[K.center_v(head)] if not one_row else []]
+		if not one_row:
+			return [K.HB(8, said[0]), said[1]]
+		for x in said[0].slice(1, -1):  # no room for these in the one row
+			x.free()
+		return [K.HB(8, said[0].slice(0, 1) + [said[1]] + said[0].slice(-1))]
+	var groups := [[]]
+	if not one_row:
+		var head := K.L("PUT DOWN", t.fb, 11, t.text2)
+		head.custom_minimum_size.x = 76 * K.S
+		groups[0].append(K.center_v(head))
 	for h in HOWS:
 		groups[0].append(_pick(h[1], how == h[0], set_how.bind(h[0]), "How_" + h[0]))
 	if how != "one":

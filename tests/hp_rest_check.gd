@@ -340,6 +340,10 @@ func _run() -> void:
 	load("res://core/edition.gd").lock = ""
 	eq("2024 sheet at a 2014 table: one Wild Shape row, the beasts, the Action", wg.map(func(e): return [e.kind, e.turn]), [["shape", "action"]])
 	# The panel: tiles, Become.
+	var left := Node.get_orphan_node_ids().size()
+	var ws0 = load("res://ui/wild_shape.gd").open(self, t, dr, func(_r): pass)
+	ws0.free()
+	eq("the Wild Shape list opened and closed: nothing left behind", Node.get_orphan_node_ids().size() - left, 0)
 	var ws = load("res://ui/wild_shape.gd").open(self, t, dr, func(_r): pass)
 	await frames(2)
 	# The top 6 first (the most hit points), then "All N beasts".

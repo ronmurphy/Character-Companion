@@ -282,6 +282,11 @@ func _run() -> void:
 	await frames(2)
 	cond("g1", "Grappled")
 	ok("held: it can't get up", not mv.stand_up(gob) and mv.is_prone(gob))
+	var left := Node.get_orphan_node_ids().size()
+	var held_box: Control = tu._turn_panel(tu._monster_now())
+	held_box.free()
+	await process_frame  # (an empty answer box goes at the frame's end)
+	eq("held: its box in the list, and nothing left behind (its move line, not shown then)", Node.get_orphan_node_ids().size() - left, 0)
 	cond("g1", "Grappled", false)
 	cond("g1", "Prone", false)
 
