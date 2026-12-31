@@ -38,6 +38,11 @@ static func of(z: Dictionary, feet: float) -> Array:
 				ats.append(at)
 	return ats.map(func(at): return {"at": at, "bright": g.bright / feet, "dim": g.dim / feet, "spell": str(z.n)})
 
+# A light cast where the DM drew a fog area: everyone sees only so far in one, lit or not, so the cast says why it stays
+# dark there (the user, 2026-12-30: "it did the daylight animation but the room remained dark"). at: in squares.
+static func fog_words(rec: Dictionary, at: Vector2) -> String:
+	return "There's fog here: you only see %d ft, even in the light." % Walls.fog_see(rec) if Walls.areas_on(rec) and Walls.fog_area_at(rec, at) >= 0 else ""
+
 # Lays down the lights of what lies on the table's map now (core/table_net.gd _spell_walls_tick). True when that changed them.
 static func lay(net) -> bool:
 	var id: int = net.get_instance_id()

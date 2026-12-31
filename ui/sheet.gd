@@ -4404,6 +4404,17 @@ func _shine_put(sp: Dictionary, lv: int, to: Dictionary, place: Dictionary) -> A
 		out.append(["A hostile creature holding it makes a DC %d DEX save first: if it saves, end the light" % int(U.orv(U.dg(sp, "computed").get("dc"), 0)), t.text2])
 	return out
 
+# Why it stays dark round the light just cast, when that's in one of the DM's fog areas (core/spell_light.gd fog_words), or "".
+# lit: "me", "them" (to: whose, as _shine_put has it) or "spot" (place).
+func _lit_in_fog(lit: String, to: Dictionary, place: Dictionary) -> String:
+	var net = _table()
+	if lit == "" or net == null or net.role == "":
+		return ""
+	var tk: Dictionary = net.table_token(_my_token_id(net)) if lit == "me" else U.dg(to, "tk")
+	if tk.is_empty() and not place.has("origin"):
+		return ""
+	return load("res://core/spell_light.gd").fog_words(net.host_rec(), Veils.mid(tk) if not tk.is_empty() else Vector2(place.origin))
+
 # The lights I cast that shine: the row under my hit points. [{key: "sun", name, col, info, badge}].
 func _shine_rows() -> Array:
 	var out := []
@@ -9833,6 +9844,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			lines.append(["Where it shines is the DM's to light", t.text2])
 	elif lit in ["them", "spot"]:
 		lines.append_array(_shine_put(sp, maxi(got, int(sp.level)), shines_on, sun))
+	var foggy := _lit_in_fog(lit, shines_on, sun)
+	if foggy != "":
+		lines.append([foggy, t.text2])
 	lines.append_array(_veil_send(sp, veil, maxi(got, int(sp.level))))
 	if wall.has("wall") and _table() != null and _table().role != "":
 		_table().log_put(SpellWalls.line(_table(), str(sp.name), _who(), wall.wall, sp.get("concentration", false) == true, _rules(), {}, {"h": SpellWalls.hurt(str(sp.name), _rules(), int(U.num(U.orv(sp.computed.get("dc"), 0))), maxi(got, int(sp.level))), "hot": wall.get("hot", [])}))
@@ -9864,7 +9878,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		_dice_go()
 		_hand.then(_steed_asks.bind({"id": str(Steed.of(ch).id), "title": head, "lines": lines}))
 	else:
-		_toast(head, lines, total, 9.0 if later_dice != "" else 4.0)  # longer: it's a thing to remember
+		_toast(head, lines, total, 9.0 if later_dice != "" or foggy != "" else 4.0)  # longer: it's a thing to remember
 	if jump_go:
 		_start_jump(str(sp.name), jump_ft)
 	if prays:

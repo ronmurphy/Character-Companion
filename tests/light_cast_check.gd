@@ -12,7 +12,7 @@ const SpellLight := preload("res://core/spell_light.gd")
 const LightPick := preload("res://ui/light_pick.gd")
 const HealPick := preload("res://ui/heal_pick.gd")
 const DmDo := preload("res://core/dm_do.gd")
-const N := 154
+const N := 174
 
 var net
 var c := {}
@@ -32,6 +32,7 @@ func _run() -> void:
 	for y in ["2014", "2024"]:
 		await _held(y)
 		await _elsewhere(y)
+		await _in_fog(y)
 		await _flame(y)
 		await _back(y)
 	await _back_other()
@@ -49,7 +50,7 @@ func _run() -> void:
 func _table(y: String, place := "dark") -> void:
 	if is_instance_valid(sh):
 		await _bye(sh)
-	c = caster("Wizard", 9, y, [], [sp("Light", y, "Wizard"), sp("Continual Flame", y, "Wizard")])
+	c = caster("Wizard", 9, y, [], [sp("Light", y, "Wizard"), sp("Continual Flame", y, "Wizard"), sp("Daylight", y, "Sorcerer")])
 	rec = {"map": "res://art/wizard.png", "table": true, "light": place, "grid": {"across": 40, "down": 40, "x": 0.0, "y": 0.0, "w": 0.025, "h": 0.025, "feet": 5}, "walls": [], "tokens": [
 		{"id": "e1", "name": "Eri", "me": true, "c": 5, "r": 20}, {"id": "k1", "name": "Kell", "owner": "kell", "c": 6, "r": 20}, {"id": "o1", "name": "Orc", "c": 20, "r": 20, "hp": 15, "hp_max": 15}]}
 	c["maps"] = [rec]
@@ -157,6 +158,57 @@ func _held(y: String) -> void:
 	ok("…the DM puts it out: one look isn't enough", not _row().is_empty())
 	Shine.tick(net)
 	ok("…two are: over on the sheet, and it says so", _row().is_empty() and "DM put out" in str(net.alert.get("text", "")), net.alert)
+
+# ---------- in one of the DM's fog areas: it says why it stays dark ----------
+
+func _in_fog(y: String) -> void:
+	var says := "s fog here: you only see 10 ft, even in the light."  # (said is str() of its lines, which escapes the ')
+	await _table(y)
+	rec.merge({"fog": true, "explore": true, "fog_see": 10, "fog_areas": [Walls.new_fog_area(Walls.box_pts(Vector2(0, 15), Vector2(12, 25)))]}, true)
+	var cast := func(how: String, i := 0, lv := 0):
+		sh.said = ""
+		sh.answers = [how]
+		sh._cast(i, lv)
+		await _frames(6)
+	await cast.call("me")
+	ok("%s: Light on what I hold, in a fog area: it says so, with the DM's own feet" % y, says in sh.said and _me().get("light", "") == "light", sh.said)
+	sh.spot = {"origin": Vector2(8.5, 20.5)}
+	await cast.call("spot")
+	ok("…at a spot in it: the same", says in sh.said and Walls.lights_of(rec).size() == 1, sh.said)
+	await cast.call("spot", 1, 2)
+	ok("…a Continual Flame there: the same", says in sh.said, sh.said)
+	sh.spot = {"origin": Vector2(8.5, 20.5), "feet": 60, "area": {"shape": "sphere", "size": 60, "at": Vector2(8.5, 20.5)}, "mid": Vector2(8.5, 20.5)}
+	await cast.call("spot", 2, 3)
+	ok("…a Daylight there: it lights the map, and the same", says in sh.said and "It lights the map there" in sh.said, sh.said)
+	sh.spot = {"origin": Vector2(30.5, 10.5)}
+	await cast.call("spot")
+	ok("…at a spot outside it: no word of fog", not "fog" in sh.said and sh.said != "", sh.said)
+	sh.said = ""
+	await _give(0, 0, _kell())
+	ok("…on what Kell has, who stands in it: it says so", says in sh.said, sh.said)
+	# The Light button's own list casts it too (ui/light_pick.gd): it had no words at all.
+	var by_button := func() -> String:
+		net.light_my_token("")
+		net.alert = {}
+		LightPick.tap(sh, sh.t, c, net, Rect2(0, 0, 10, 10), "")
+		var card: Node = root.get_node_or_null("LightPick")
+		var row: Control = card.find_child("Light_light", true, false) if card != null else null
+		if row == null:
+			return "no row"
+		tap(row)
+		return str(net.alert.get("text", ""))
+	var told: String = by_button.call()
+	ok("…from the Light button: the same", told == "There'" + says and _me().get("light", "") == "light", [told, _me()])
+	await _frames()
+	rec["fog_areas"] = []
+	await cast.call("me")
+	ok("…the area taken away: no word of it", not "fog" in sh.said and sh.said != "", sh.said)
+	told = by_button.call()
+	ok("…nor from the button", told == "" and _me().get("light", "") == "light", [told, _me()])
+	await _frames()
+	rec.merge({"fog_areas": [Walls.new_fog_area(Walls.box_pts(Vector2(0, 15), Vector2(12, 25)))], "fog": false}, true)
+	await cast.call("me")
+	ok("…nor with the fog switched off", not "fog" in sh.said and sh.said != "", sh.said)
 
 # ---------- on what somebody else has, or at a spot ----------
 

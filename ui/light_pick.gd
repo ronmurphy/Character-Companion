@@ -26,6 +26,7 @@ const MapShade := preload("res://ui/fx/map_shade.gd")
 const Edition := preload("res://core/edition.gd")
 const Fight := preload("res://core/fight.gd")
 const Shine := preload("res://core/shine.gd")
+const Veils := preload("res://core/veils.gd")
 
 const NAMES := {"torch": "Torch", "lantern": "Lantern", "candle": "Candle", "lamp": "Lamp", "brazier": "Brazier", "spell": "Light spell", "light": "Light spell", "flame": "Continual Flame", "flame+": "Continual Flame", "hood": "Hood down", "daylight": "Daylight", "invocation": "Candle of Invocation", "flame tongue": "Flame Tongue", "sun blade": "Sun Blade", "bright gem": "Gem of Brightness", "bright robe": "Robe of Scintillating Colors"}
 
@@ -186,6 +187,13 @@ func _build(ch: Dictionary, net, rect: Rect2, after: Callable) -> void:
 				return
 			net.light_my_token(k, str(g.name))
 			_spend(net, ch, cost, str(g.name))
+			if cost == "cast":  # the Light cantrip, cast here: as the sheet's cast says it (ui/sheet.gd _lit_in_fog)
+				for tk in net.table_tokens():
+					if tk is Dictionary and net._mine_tk(tk):
+						var foggy: String = load("res://core/spell_light.gd").fog_words(net.host_rec(), Veils.mid(tk))
+						if foggy != "":
+							net.say("light", foggy, net.read_secs(foggy))
+						break
 			queue_free()
 			if after.is_valid():
 				after.call())
