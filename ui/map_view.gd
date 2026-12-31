@@ -2869,7 +2869,7 @@ func _draw_targets(c: Control, toks: Array, bench: Dictionary, sqx: float) -> vo
 		for i in on[j]:
 			if (sel_ok and (i == _sel or j == _sel)) or shown == "all" or (shown != "" and str(toks[i].get("id", "")) == shown):
 				_arrow(c, pos.call(i), _token_r(toks[i], sqx), pos.call(j), _token_r(toks[j], sqx), aim_color(toks[i]))
-	if shown != "":
+	if aim_says(shown, on.size() > 0):
 		_aim_banner(c, toks, shown)
 	for j in on:
 		var r := maxf(_token_r(toks[j], sqx), 9 * K.S)
@@ -2891,6 +2891,11 @@ func _draw_targets(c: Control, toks: Array, bench: Dictionary, sqx: float) -> vo
 				continue
 			c.draw_circle(pp, pr + 1.5 * K.S, Color(0, 0, 0, 0.85) if monster else Color(1, 1, 1, 0.95))
 			c.draw_circle(pp, pr, aim_color(toks[on[j][k]]))
+
+# Whether the box at the bottom says whose arrows these are: everyone's only while there's one to see (All targets
+# stays on after a fight, and it covered the map's bottom for nothing: the review, 2026-12-31).
+static func aim_says(shown: String, arrows: bool) -> bool:
+	return arrows if shown == "all" else shown != ""
 
 func _aims_shown() -> String:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null

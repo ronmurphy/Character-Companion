@@ -1214,21 +1214,26 @@ func _switches_to_table() -> void:
 		ops.append({"t": "walk", "op": "on" if s.turns else "off", "dev": ""})
 	if s.has("speed") and s.speed != pace_on():
 		ops.append({"t": "walk", "op": "speed_on" if s.speed else "speed_off", "dev": ""})
-	if s.get("aims", false) and aims_now() != "all":
-		ops.append({"t": "show_aim", "who": "all"})
+	if s.has("aims") and s.aims != (aims_now() == "all"):
+		ops.append({"t": "show_aim", "who": "all" if s.aims else ""})
 	for m in ops:
 		_queue(_out, m)
 
 # Turns on before anyone was there (kept from last time): the first one to come has the move, and keeps it as the
-# others join. True when it changed.
+# others join. One who's the DM now, or a test player gone with the test, passes it on for good: left as theirs, it
+# went to whoever stood after them in the list, another one as players came and went (the review, 2026-12-31).
+# True when it changed.
 func _walk_check() -> bool:
-	if role != "host" or not walk_on() or walk_by_rounds() or str(walk.get("cur", "")) != "":
+	if role != "host" or not walk_on() or walk_by_rounds():
 		return false
-	var order := walk_order()
-	if order.is_empty():
+	var cur := str(walk.get("cur", ""))
+	if cur != "" and cur != dm_device() and (testing() or not is_tester(cur)):
 		return false
-	walk["cur"] = order[0]
-	walk["seen"] = order
+	var now := walk_mover()  # "" with nobody there: the first to come
+	if now == cur:
+		return false
+	walk["cur"] = now
+	walk["seen"] = walk_order()
 	return true
 
 # ---------- the game clock (core/clock.gd; the user's pick A, 2026-12-16) ----------
@@ -6282,7 +6287,7 @@ func _fight_back_in(s: Dictionary, join: bool) -> void:
 	_send_tokens()
 	_fight_send()
 	_walk_here()
-	_switches_on()  # the fight's own Turns and Speed came with it: as the DM has them now
+	_switches_on(dm != "")  # the fight's own Turns and Speed came with it: as the DM has them now (a DM new here: the fight's, not another DM's)
 	map_changed.emit()
 	changed.emit()
 
@@ -10292,7 +10297,8 @@ func let_in(id: int, yes: bool, as_dm := false) -> void:
 		_send_to(p, {"t": "fight", "f": {}, "held": []})
 	if claim.get("on", false):
 		_send_to(p, {"t": "claim", "c": claim})
-	_send_players()
+	if not as_dm:
+		_send_players()  # (make_dm sends it: before that they'd be a player on it, with the move and told so)
 	if as_dm:
 		make_dm(str(p.device))
 	elif str(p.device) == dm_device() and str(p.device) != my_id():
@@ -11592,7 +11598,8 @@ func _set_aim_show(who: String, ms := AIM_SHOW_MS) -> void:
 		# device's own timer is only the fallback, a little later).
 		var until := aim_show_until
 		get_tree().create_timer(ms / 1000.0).timeout.connect(func():
-			if aim_show == who and aim_show_until == until:
+			# (Not whose it was: aims_now() may have let it go first, after a stall. A later one has its own time.)
+			if role == "host" and aim_show_until == until:
 				_aims_out(_aims_rest()))
 
 # What's shown now ("" once a player's 5 seconds are up).
@@ -12550,6 +12557,7 @@ func stop() -> void:
 	dm = ""
 	_dm = ""
 	aim_show = ""
+	aim_show_until = 0
 	sheets = {}
 	_sheet_sent = {}
 	held = []

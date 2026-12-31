@@ -8,7 +8,7 @@ const TableNet := preload("res://core/table_net.gd")
 const FightChips := preload("res://ui/fight_chips.gd")
 const MapView := preload("res://ui/map_view.gd")
 const Themes := preload("res://ui/themes.gd")
-const ALL_HERE := 27
+const ALL_HERE := 39
 
 var failed := 0
 var ran := 0
@@ -95,6 +95,18 @@ func _run() -> void:
 	net._host_message(1, {"t": "show_aim", "who": ""})
 	ok("…gone: everyone's are back", net.aims_now() == "all", net.aims_now())
 	net._host_message(1, {"t": "walk", "op": "speed_off"})
+	# The host stalled as the 5 seconds ran out, and a redraw asked what's shown before the timer did.
+	net._set_aim_show("t1", 60)
+	OS.delay_msec(90)
+	ok("a stall: the arrow is gone by the clock", net.aims_now() == "", net.aims_now())
+	await create_timer(0.2).timeout
+	ok("…and everyone's still come back", net.aims_now() == "all", net.aims_now())
+	net._set_aim_show("t1", 60)
+	net._set_aim_show("t2", 5000)
+	await create_timer(0.2).timeout
+	ok("an arrow's end doesn't take a later one", net.aims_now() == "t2", net.aims_now())
+	net._host_message(1, {"t": "show_aim", "who": ""})
+	ok("the box at the bottom: everyone's only with an arrow to see, a player's own always", [MapView.aim_says("all", false), MapView.aim_says("all", true), MapView.aim_says("t1", false), MapView.aim_says("", true)] == [false, true, true, false])
 	ok("a player's word changes nothing, and isn't kept", net.pace_on() and TableNet.switches_saved(me).get("speed") == true, TableNet.switches_saved(me))
 	# Off is kept too.
 	net.walk_op("off")
@@ -127,6 +139,40 @@ func _run() -> void:
 	ok("a fight picked up: Turns off and Speed on, as the DM has them now", _now() == [false, true, false, false], _now())
 	ok("…and the fight goes on from whose turn it was", net.in_fight() and str(net.fight.cur) == "e", net.fight.get("cur"))
 	net.fight = {}
+	# A DM with nothing kept here picks one up: the fight's own, not the last DM's.
+	net.make_dm("devE")
+	net._walk_apply("devE", "speed_off", "")
+	net._fight_back_in({"at": 1, "fight": f.duplicate(true), "held": [], "walk": {"on": true, "cur": "devD", "n": 5}, "pace": {}, "swap": true, "log": []}, false)
+	ok("a DM new here picks up a fight: its own Turns and Speed", TableNet.switches_saved("devE", true).is_empty() and net.walk_on() and not net.pace_on(), _now())
+	net.fight = {}
+	# A player's device hosts with Turns kept on, and the DM is the first to join: the move is the host's, and stays.
+	net.make_dm(me)
+	net.walk_op("on")
+	_again({"id": "b", "identity": {"name": "Bram"}, "maps": [], "state": {}})
+	net.peers = {5: _peer("devD", "The other DM")}
+	net.peers[5].state = "waiting"
+	net.let_in(5, true, true)
+	var lists := _sent(net.peers[5].out).filter(func(m): return m.t == "players")
+	ok("let in as the DM: never a player on the list, nor given the move", lists.size() > 0 and lists.all(func(m): return m.dm == "devD" and m.get("walk", {}).get("cur", "") != "devD"), lists.map(func(m): return [m.dm, m.get("walk")]))
+	net._walk_apply("devD", "on", "")
+	net._send_players()
+	ok("the host has the move", net.walk_mover() == me and str(net.walk.cur) == me, net.walk)
+	net.peers[6] = _peer("devJ", "Jenna")
+	net._send_players()
+	net.peers[7] = _peer("devE", "Eri")
+	net._send_players()
+	ok("…and keeps it as others join", net.walk_mover() == me, net.walk)
+	net._walk_apply("devD", "give", "devE")
+	net.make_dm("devE")
+	var next: String = net.walk_mover()
+	ok("the one whose move it is becomes the DM: it's passed on for good", next != "" and next != "devE" and str(net.walk.cur) == next, net.walk)
+	net.peers.erase(6)
+	net.peers[6] = _peer("devJ", "Jenna")
+	net._send_players()
+	ok("…a player back again doesn't move it", net.walk_mover() == next, net.walk)
+	net.walk.cur = TableNet.TEST_DEV + "1"
+	net._send_players()
+	ok("a test player's, gone with the test: passed on too", not TableNet.is_tester(str(net.walk.cur)) and str(net.walk.cur) != "", net.walk)
 	# The DM at a table someone else hosts: kept on their own device, and it goes with them.
 	net.peers = {}
 	net.stop()
@@ -154,6 +200,12 @@ func _run() -> void:
 	net._out = []
 	net._guest_message(list.merged({"walk": {"on": true, "cur": "devB", "n": 3}, "pace": {"on": true, "n": 4, "done": []}}))
 	ok("…once, not at every word from the host", _sent(net._out).is_empty(), _sent(net._out))
+	net.aim_show = "all"
+	net.show_aims("")  # (on, as the host said: still so here, till it says off)
+	net._dm = ""
+	net._out = []
+	net._guest_message(list.merged({"walk": {"on": true, "cur": "devB", "n": 3}, "pace": {"on": true, "n": 4, "done": []}}))
+	ok("All targets off goes with them too", _sent(net._out).filter(func(m): return m.t in ["walk", "show_aim"]) == [{"t": "show_aim", "who": ""}], [TableNet.switches_saved(me, true), _sent(net._out)])
 	net._dm = "devB"
 	net.walk_op("done")
 	net.walk_op("speed_off")
