@@ -8143,7 +8143,7 @@ func _spell_row(i: int, opened := false) -> Control:
 	K.on_hold(body, _pin_menu.bind("s:" + str(sp.name), str(sp.name)))
 	return K.HB(6, [mark, body, K.center_v(_spell_button(i))])
 
-# Cast (a slot or a use), the d20 for an attack cantrip, or an empty space so rows line up.
+# Cast (a slot or a use, or a cantrip by its name), or the d20 for an attack cantrip.
 func _spell_button(i: int) -> Control:
 	var sp: Dictionary = s.spells[i]
 	var b: Control
@@ -8153,17 +8153,14 @@ func _spell_button(i: int) -> Control:
 			b = K.P(t.roll_btn, K.HB(4, [d20, K.L(U.signed(sp.computed.toHit), t.fn, 15, t.text)]), [8, 5, 8, 5])
 			K.on_tap(b, _cast.bind(i, -1))
 			_lockable(b, _cast_kind(sp), d20, 0, {"spell": sp})
-		elif str(sp.name) == "Spare the Dying":
-			# Who's down, and in reach (ui/turn_ui.gd spare_the_dying): outside a fight too, where
-			# there's no Action list (seen on the phone, 2026-12-15: the row had no button).
+		else:
+			# No attack to roll: its name to tap, as a spell with a slot. Outside a fight there's no Action list, so without
+			# it there was no way to cast it (the user, 2026-12-30: "i can't cast it outside of combat?", of Light).
 			var spot := Control.new()
 			spot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			b = K.P(t.roll_btn, K.HB(4, [spot, K.expand(_cast_label(str(sp.name), 0, t.accent))]), [8, 6, 8, 6])
 			K.on_tap(b, _cast.bind(i, -1))
 			_lockable(b, _cast_kind(sp), spot, 0, {"spell": sp})
-		else:
-			b = Control.new()
-			b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	elif spell_view == "rituals":
 		b = K.P(t.roll_btn, K.L("Ritual", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [8, 6, 8, 6])
 		K.on_tap(b, _cast.bind(i, -1, true))

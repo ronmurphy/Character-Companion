@@ -11,7 +11,7 @@ const RollPad := preload("res://ui/roll_pad.gd")
 const Again := preload("res://core/again.gd")
 const Walls := preload("res://core/walls.gd")
 const U := preload("res://core/util.gd")
-const ALL_OF_THEM := 121
+const ALL_OF_THEM := 125
 
 const WISE := {"str": {"base": 8}, "dex": {"base": 14}, "con": {"base": 12}, "int": {"base": 10}, "wis": {"base": 18}, "cha": {"base": 18}}
 
@@ -26,6 +26,7 @@ func _run() -> void:
 	await _sorcery()
 	_marks()
 	await _on_it()
+	await _buttons()
 	if ran != ALL_OF_THEM:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_OF_THEM is old)" % [ran, ALL_OF_THEM])
 		failed += 1
@@ -489,3 +490,28 @@ func _on_it() -> void:
 	clear.call()
 	mv.queue_free()
 	await _frames()
+
+# ---------- each has a button of its own on the Spells tab ----------
+
+# With no fight there's no Action list: only the row casts it (the user, 2026-12-30: "i can't cast it outside of combat?").
+func _buttons() -> void:
+	var net = Net.get_net(self)
+	for y in ["2014", "2024"]:
+		var names: Array = SrdSpells.data()[y].values().filter(func(e): return int(e.level) == 0).map(func(e): return str(e.name))
+		var c := caster("Sorcerer", 5, y, names)
+		var sh = await shown(net, c)
+		net.fight = {}
+		var without := []
+		var says := []
+		for i in sh.s.spells.size():
+			var b: Control = sh._spell_button(i)
+			var l = b.find_child("CastWords", true, false)
+			if b.gui_input.get_connections().is_empty():
+				without.append(str(sh.s.spells[i].name))
+			elif sh.s.spells[i].get("attack") == null and (l == null or l.text != str(sh.s.spells[i].name)):
+				says.append(str(sh.s.spells[i].name))
+			b.free()
+		ok("%s: every cantrip of the free rules has a button to cast it" % y, names.size() > 20 and sh.s.spells.size() == names.size() and without.is_empty(), without)
+		ok("…with its name, when there's no attack to roll", says.is_empty(), says)
+		sh.queue_free()
+		await _frames()

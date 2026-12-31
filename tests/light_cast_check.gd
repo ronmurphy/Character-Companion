@@ -12,7 +12,7 @@ const SpellLight := preload("res://core/spell_light.gd")
 const LightPick := preload("res://ui/light_pick.gd")
 const HealPick := preload("res://ui/heal_pick.gd")
 const DmDo := preload("res://core/dm_do.gd")
-const N := 152
+const N := 154
 
 var net
 var c := {}
@@ -122,6 +122,15 @@ func _held(y: String) -> void:
 	sh._cast(0, 0)
 	await _frames(6)
 	ok("%s: Light in daylight: nothing asked, it's on what you hold" % y, sh.asks.is_empty() and _me().get("light", "") == "light", [sh.asks, _me()])
+	# With no fight, from its own row: it had no button there (the user, 2026-12-30, testing Light).
+	await _table(y)
+	sh.answers = ["me"]
+	var b: Control = sh._spell_button(0)
+	root.add_child(b)
+	tap(b)
+	await _frames(6)
+	ok("%s: Light's own button, with no fight: it asks, and my token shines" % y, net.fight.is_empty() and sh.asks.size() == 1 and _me().get("light", "") == "light", [sh.asks, _me()])
+	b.queue_free()
 	await _table(y)
 	sh.answers = ["me"]
 	sh._cast(0, 0)
