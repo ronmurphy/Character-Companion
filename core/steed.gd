@@ -192,12 +192,14 @@ static func speeds(ch: Dictionary) -> Array:
 	var s := of(ch)
 	var walk := float(s.get("speed", 40))
 	var fly := float(s.get("fly", 0))
+	var free := false
 	if load("res://core/edition.gd").of(ch) != "2024":
 		var ItemPlay = load("res://core/item_play.gd")
 		var twice := false
 		for r in ItemPlay.records(ch):
 			if str(r.get("kind", "")) != "spell" or str(r.get("from", "")) != "":
 				continue
+			free = free or str(r.get("name", "")) == "Freedom of Movement"
 			for row in U.ag(ItemPlay.spell_fx(r), "mods"):
 				match "%s %s" % [row[0], row[1]]:
 					"bonus speed", "bonus speed-walking": walk += float(U.num(row[2]))
@@ -205,6 +207,9 @@ static func speeds(ch: Dictionary) -> Array:
 					"set innate-speed-flying": fly = maxf(fly, float(U.num(row[2])))
 		if twice:
 			walk *= 2.0
+	if _st(ch).get("spirited", false) == true and not free:  # in a foe's Spirit Guardians it's slowed as you are (core/engine.gd _exhausted)
+		walk = floorf(walk / 10.0) * 5.0
+		fly = floorf(fly / 10.0) * 5.0
 	return [{"type": "walk", "value": int(walk)}] + ([{"type": "fly", "value": int(fly)}] if fly > 0 else [])
 
 # Riding now: its record is in play (a long rest, or End in Status, takes it off).

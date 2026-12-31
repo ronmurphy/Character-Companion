@@ -732,10 +732,11 @@ func _max_ok() -> bool:
 # What this level itself adds to the hit points (a draconic sorcerer's per level, a level 20 barbarian's CON),
 # for the line above.
 func _hp_mods(p: Dictionary) -> Array:
+	var con: Array = [{"type": "bonus", "subType": "constitution-score", "value": int(st.up["constitution"])}] if int(st.up.get("constitution", 0)) > 0 else []  # picked just now
 	if not (ch.get("made") is Dictionary or p.joins):
-		return []
+		return con
 	var sub := str(st.sub) if str(st.sub) != "" else str(p.sub)
-	return (Maker.class_mods(LevelUp.year(ch), str(p["class"]), sub, int(p.to)) + Maker.sub_mods(LevelUp.year(ch), str(p["class"]), sub, int(p.sub_since), int(p.to))).filter(func(m): return m.subType in ["hit-points-per-level", "constitution-score"])
+	return con + (Maker.class_mods(LevelUp.year(ch), str(p["class"]), sub, int(p.to)) + Maker.sub_mods(LevelUp.year(ch), str(p["class"]), sub, int(p.sub_since), int(p.to))).filter(func(m): return m.subType in ["hit-points-per-level", "constitution-score"])
 
 # The app's die, once: it counts as it's rolled, and shows when it lands.
 func _roll_hp(die: int) -> void:

@@ -287,8 +287,8 @@ static func follow_tokens(f: Dictionary, tokens: Array, host_dev: String, inside
 					if str(ne.get("pack", "")) == ALL:
 						for o in f.list:
 							if str(o.get("pack", "")) == ALL and int(o.get("d", 0)) > 0:  # the d20 they have
-								ne.d = int(o.d)
-								ne.init = int(o.d) + int(ne.mod)
+								ne.d = int(o.two[0]) if o.get("two") is Array and o.two.size() else int(o.d)  # (not o's higher or lower of two: an invisible stalker's, a surprised one's)
+								ne.init = int(ne.d) + int(ne.mod)
 								ne["two"] = o.get("two")
 								if ne.has("keen"):
 									_init_lower(ne, false)
@@ -1122,7 +1122,8 @@ const SHINING := "Shining Smite"  # 2024's: Faerie Fire's outline, but the attac
 
 # 2024's Starry Wisp: it "can't benefit from the Invisible condition".
 static func lit(e: Dictionary) -> bool:
-	return mast_by(e, "Lit").size() > 0 or mast_by(e, "Outlined").size() > 0
+	return mast_by(e, "Lit").size() > 0 or mast_by(e, "Outlined").size() > 0 \
+			or (e.get("conds", []) as Array).any(func(c): return c is Dictionary and str(c.get("n", "")) == "Outlined")  # a monster's Faerie Fire (core/lasting.gd)
 
 # A mark a cantrip left (core/mastery.gd OF_SPELL), told by the cantrip's name. The other spells' marks name theirs only for
 # the concentration they end with, and have words of their own.

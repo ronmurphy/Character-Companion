@@ -183,8 +183,8 @@ static func _counts(sp, name: String, top: int) -> bool:
 # One of a Lore bard's Magical Discoveries (2024): always prepared, and a bard's. It may be on the Bard list too
 # (Dispel Magic is a wizard's as well): nothing else of theirs is always prepared but level 20's two Power Words.
 static func _discovery(sp, name: String, y: String) -> bool:
-	if not (sp is Dictionary) or sp.get("item") is Dictionary or sp.get("alwaysPrepared", false) != true or str(sp.get("source", "")).to_lower() != name.to_lower():
-		return false
+	if not (sp is Dictionary) or sp.get("item") is Dictionary or sp.get("alwaysPrepared", false) != true or sp.has("readyBy") or str(sp.get("source", "")).to_lower() != name.to_lower():
+		return false  # (readyBy: one they had picked, always ready since by their species or a feat)
 	if not name in SrdSpells.find(str(sp.get("name", "")), y).get("classes", []):
 		return true
 	return int(U.num(sp.get("level"))) > 0 and not str(sp.get("name", "")) in ["Power Word Heal", "Power Word Kill"]

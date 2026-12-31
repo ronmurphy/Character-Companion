@@ -1428,7 +1428,7 @@ func _clock_tick() -> void:
 	for r in over:
 		if str(r.what) == "stable":
 			woke = int(r.get("woke", int(c.e)))
-	var healed := Clock.regen_tick(ch, c, woke)
+	var healed := Clock.regen_tick(ch, c, woke, fighting)
 	_light_after(burns)
 	_light_ages()
 	if back.is_empty() and rback <= 0 and over.is_empty() and healed.is_empty():

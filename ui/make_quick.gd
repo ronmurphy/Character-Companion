@@ -625,7 +625,7 @@ func _special() -> String:
 	var bits := []
 	for r in hero.resources:
 		var n := int(U.num(r.max))
-		bits.append("%s, %s" % [r.name, ("%d points" % n) if str(r.name).contains("Points") or str(r.name).to_lower().begins_with("lay on") else ("once" if n == 1 else "%d times" % n)] + (" a rest" if r.reset == "short" else " a day") if n < 100 else "%s, unlimited" % r.name)
+		bits.append("%s, %s" % [r.name, ("%d points" % n) if str(r.name).contains("Points") or str(r.name).to_lower().begins_with("lay on") else ("once" if n == 1 else "%d times" % n)] + (" a rest" if r.reset == "short" else " a day") if n < 1000 else "%s, unlimited" % r.name)  # (9999: a 2014 barbarian 20's Rages; a paladin 20's Lay on Hands is 100)
 	for x in hero.features:
 		if bits.size() < 5 and x.kind in ["class", "species"] and not hero.resources.any(func(r): return str(x.name).begins_with(str(r.name))) \
 				and not str(x.name).begins_with("Spellcasting") and not str(x.name) in ["Pact Magic", "Darkvision", "Fighting Style", "Weapon Mastery", "Domain Spells", "Divine Domain", "Otherworldly Patron", "Sorcerous Origin"]:

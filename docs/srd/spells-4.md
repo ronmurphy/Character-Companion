@@ -25,7 +25,7 @@ The states are those of [srd-reading.md](../srd-reading.md).
 | Fabricate | p. 141; 10 minutes, a 10-ft cube | p. 129; 10 minutes | 2014's cube is 10 ft. 2024 says 1 minute | spells_mid (the cube) | **fixed** (2014), **wrong** (2024's casting time) |
 | Faithful Hound | p. 142; its bite is an attack roll, 4d8 piercing | p. 129; DEX, 4d8 force | Damage on the status row; 2014's bite rolls to hit with your spell attack (`core/srd_spells.gd BITES`) | spells_mid | **fixed** |
 | Fire Shield | p. 144; cold or fire resistance, 2d8 back at a melee hit | p. 132; the same | Asks warm or chill, ring, 2d8; the resistance counts (`core/srd_spells.gd shield_resist`); 2014's text is the book's | fight_end, spells_mid | **fixed** |
-| Freedom of Movement | p. 147 | p. 134; a swim speed, one more a slot level | Rough ground, paralyzed, restrained and slowed by magic (`core/item_play.gd free_of`); out of a grapple for 5 ft of movement, no check (Get free, `ui/turn_ui.gd _slip_free`). Manacles are the DM's word | item_play, rough_ground, small_rules, dec30_rules, monster_hold | **fixed** |
+| Freedom of Movement | p. 147 | p. 134; a swim speed, one more a slot level | Rough ground, paralyzed, restrained and slowed by magic, a foe's Spirit Guardians and a Ray of Frost too (`core/item_play.gd free_of`, `core/engine.gd _exhausted`); out of a grapple for 5 ft of movement, no check (Get free, `ui/turn_ui.gd _slip_free`). Manacles are the DM's word | item_play, rough_ground, small_rules, dec30_rules, monster_hold | **fixed** |
 | Giant Insect | p. 149; insects made giant | p. 135–136; one, with its own stat block | The words; 2024's stat block is nowhere in the app |  | **missing**: 2014: no giant centipedes, spiders, wasps or scorpion on the map. 2024: no Giant Insect stat block or token, nor its attacks by the slot's level. [L · rare · summon tokens] |
 | Greater Invisibility | p. 150 | p. 137 | in_app buff: Invisible, attacks don't end it | item_play | right |
 | Guardian of Faith | p. 151; as it moves within 10 ft | p. 137; as it starts a turn there too | 20 radiant later, DEX, half, both years; gone from the status row at 60 dealt, by the hits the DM's device settled (`GONE_AT`) | fight_end, spells_mid | **fixed** |
@@ -40,7 +40,7 @@ The states are those of [srd-reading.md](../srd-reading.md).
 | Stone Shape | p. 183 | p. 165 | The words | | at the table |
 | Stoneskin | p. 183; nonmagical only | p. 165; any | in_app buff, `core/play.gd after_defenses` | item_play | right |
 | Vitriolic Sphere | – | p. 172; 10d4, then 5d4 for those who failed | Placed, half; the 5d4 from the status row | srd_second | right |
-| Wall of Fire | p. 190; DEX as it appears; later 5d8 with NO save | p. 172; the same | The later damage asks no save. Not placed: one creature at the cast | srd_damage, spells_mid | **partly**: Everyone it appears on is ticked now, not one; the players too, each with their own save (2026-12-27); still lacking: the line or ring placed and drawn on the map. [L · sometimes · wall on the map] |
+| Wall of Fire | p. 190; DEX as it appears; later 5d8 with NO save | p. 172; the same | Drawn on the map before the slot is spent, and it stands there till it ends (`core/spell_walls.gd`, `ui/wall_place.gd`), with the side that burns; who it appears on is ticked, each with a save; later 5d8 with none, asked as someone goes in or ends a turn there. No cover from an area | spell_walls, spells_mid, monster_zones, duet31_fight | **fixed** |
 
 ## What's left, the ones a table meets most often first
 

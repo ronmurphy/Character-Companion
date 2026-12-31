@@ -51,7 +51,12 @@ static func attack_reach(a: Dictionary) -> int:
 	m = RegEx.create_from_string("(\\d+) ft").search(str(a.get("notes", "")))
 	if m != null and str(a.get("kind", "")) == "spell":
 		return int(m.get_string(1))
-	return 10 if str(a.get("notes", "")).contains("Reach") else 5
+	return arm(a)
+
+# Its melee reach, whatever its range: 5 ft, 10 with "Reach", 15 for a druid as 2014's giant octopus ("Reach 15 ft").
+static func arm(a: Dictionary) -> int:
+	var m := RegEx.create_from_string("Reach (\\d+) ft").search(str(a.get("notes", "")))
+	return int(m.get_string(1)) if m != null else 10 if str(a.get("notes", "")).contains("Reach") else 5
 
 # Feet an attack can reach at all: a ranged weapon's long range ("Range (80/320)": 320, with
 # disadvantage past 80), else attack_reach.
@@ -210,7 +215,8 @@ static func walls_of(f: Dictionary) -> Array:
 # The cover the token to_id has from from_id's (core/cover.gd: {n: 0, 2 or 5, why, by}), or from a point
 # in squares (at: where an area spell lands). {} when the table's rule leaves cover to the DM, or either
 # isn't on the map. Prone and down creatures hide nobody; a player's screen counts only those it shows.
-static func cover_of(tree: SceneTree, from_id: String, to_id: String, at = null) -> Dictionary:
+# area: on the save against a breath or the like, from the creature itself (core/cover.gd from, how).
+static func cover_of(tree: SceneTree, from_id: String, to_id: String, at = null, area := false) -> Dictionary:
 	var f := table_toks(tree)
 	if f.net == null or str(f.net.house_rule("cover")) != "map":
 		return {}
@@ -235,7 +241,7 @@ static func cover_of(tree: SceneTree, from_id: String, to_id: String, at = null)
 			low.append(id)
 	if b.is_empty() or (a.is_empty() and not (at is Vector2)):
 		return {}
-	var got: Dictionary = Cover.from_point(rec, toks, at, b, low) if at is Vector2 else Cover.between(rec, toks, a, b, low)
+	var got: Dictionary = Cover.from_point(rec, toks, at, b, low) if at is Vector2 else Cover.between(rec, toks, a, b, low, "burst" if area else "aim")
 	# 2024's Smite of Protection: Half Cover for the players in that paladin's aura (core/class_play.gd smite_aura).
 	if int(got.get("n", 0)) < 2 and not _monster(b) and not b.has("of"):
 		for x in toks:

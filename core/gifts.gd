@@ -47,9 +47,10 @@ static func grappler(ch: Dictionary) -> bool:
 		return false
 	return Edition.is_2024(ch) or int(load("res://core/engine.gd").compute(ch).abilities.str.score) >= 13
 
-# 2024's Savage Attacker with this attack ("when you hit a target with a weapon": not an unarmed strike).
+# 2024's Savage Attacker with this attack ("when you hit a target with a weapon": not an unarmed strike, nor a beast's bite in
+# Wild Shape, as 2024's Rage reads it: core/engine.gd).
 static func savage(ch: Dictionary, a: Dictionary) -> bool:
-	return Edition.is_2024(ch) and str(a.get("kind", "")) == "weapon" and has_feat(ch, "Savage Attacker")
+	return Edition.is_2024(ch) and str(a.get("kind", "")) == "weapon" and not a.has("beast") and has_feat(ch, "Savage Attacker")
 
 # 2024's Alert, Initiative Swap (SRD 5.2 p. 87): who with, core/fight.gd swap_with.
 static func swaps_init(ch: Dictionary) -> bool:

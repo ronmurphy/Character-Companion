@@ -36,20 +36,22 @@ static func rect(tk: Dictionary) -> Rect2i:
 # The target b's cover from the attacker a, both tokens on map rec: {n: 0, 2 or 5, why: "Grik is
 # between them", by: "creature" | "wall"}. toks: the map's tokens; low: ids of those too low to hide
 # anyone (prone, down: the caller knows the fight).
-static func between(rec: Dictionary, toks: Array, a: Dictionary, b: Dictionary, low := []) -> Dictionary:
+static func between(rec: Dictionary, toks: Array, a: Dictionary, b: Dictionary, low := [], how := "aim") -> Dictionary:
 	var ra := rect(a)
-	return from(rec, toks, _views(ra), ra, b, [str(a.get("id", ""))], low)
+	return from(rec, toks, _views(ra), ra, b, [str(a.get("id", ""))], low, how)
 
 # From a point in squares (where a Fireball lands: the effect comes from there).
 static func from_point(rec: Dictionary, toks: Array, at: Vector2, b: Dictionary, low := []) -> Dictionary:
-	return from(rec, toks, [at], Rect2i(), b, [], low)
+	return from(rec, toks, [at], Rect2i(), b, [], low, "burst")
 
-static func from(rec: Dictionary, toks: Array, views: Array, ra: Rect2i, b: Dictionary, skip: Array, low: Array) -> Dictionary:
+# how: the walls that count (core/walls.gd sight_walls): "aim" for an attack; "burst" for an area's save, which a Wall of
+# Fire's flames don't stop (Duet's list, 2026-12-31, #5).
+static func from(rec: Dictionary, toks: Array, views: Array, ra: Rect2i, b: Dictionary, skip: Array, low: Array, how := "aim") -> Dictionary:
 	var rb := rect(b)
 	var out := {"n": 0, "why": "", "by": ""}
 	if ra.has_area() and ra.intersects(rb):
 		return out  # in the same space (a rider and their mount)
-	var w := _walls(Walls.clear_of(Walls.sight_walls(rec, "aim"), [ra, rb] if ra.has_area() else [rb]), views, rb)
+	var w := _walls(Walls.clear_of(Walls.sight_walls(rec, how), [ra, rb] if ra.has_area() else [rb]), views, rb)
 	if w > 0:
 		out = {"n": w, "why": "a wall is partly between them", "by": "wall"}
 	if int(out.n) >= 2:

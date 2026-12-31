@@ -12,13 +12,14 @@ const Area := preload("res://core/area.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const Walls := preload("res://core/walls.gd")
 
-# SRD 5.1 and 5.2, the same in both but for damage types.
+# SRD 5.1 and 5.2, the same in both but for damage types. Wall of Stone: "10-foot-by-20-foot panels that are only 3 inches
+# thick", ten of them.
 const KINDS := {
 	"Wall of Fire": {"ft": 60, "ring": 20, "dark": true, "hot": 10, "hurts": "it burns whoever goes in, or ends a turn there"},
 	"Wall of Thorns": {"ft": 60, "ring": 20, "dark": true, "slow": true, "four": true, "hurts": "it cuts whoever goes in, or ends a turn there"},
 	"Blade Barrier": {"ft": 100, "ring": 60, "slow": true, "hurts": "its blades cut whoever goes in"},
 	"Wall of Ice": {"ft": 100, "ring": 20, "bend": true, "solid": true},
-	"Wall of Stone": {"ft": 100, "ring": 0, "bend": true, "solid": true, "dark": true},
+	"Wall of Stone": {"ft": 200, "ring": 0, "bend": true, "solid": true, "dark": true},
 	"Wall of Force": {"ft": 100, "ring": 20, "bend": true, "solid": true},
 	"Wind Wall": {"ft": 50, "ring": 0, "bend": true},
 	"Prismatic Wall": {"ft": 90, "ring": 30, "dark": true, "hurts": "each of its layers asks a save of whoever goes through"},
@@ -190,6 +191,9 @@ static func meets(net, rec: Dictionary, was: Vector2i, to: Vector2i, n := 1, ove
 				return {"solid": true, "say": "%s is in the way." % called(w)}
 	for w in all:
 		if not w.its.has("hurts"):
+			continue
+		# In it already, a step along inside is no "enters the wall" (2024's Thorns: "a space in the wall", so there it is).
+		if Walls.nogo_hits(w.sqs, was, n) and not (SrdSpells.called(w.n) == "Wall of Thorns" and str((w.e.get("stays", {}) as Dictionary).get("ed", "")) == "2024"):
 			continue
 		if Walls.nogo_hits(w.sqs, to, n):
 			return {"solid": false, "id": w.id, "say": "That's in %s: %s." % [called(w), w.its.hurts]}

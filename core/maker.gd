@@ -685,6 +685,10 @@ static func _grown(ch: Dictionary, rec: Dictionary, total: int, ci: int) -> void
 # What a species' own spells are cast with: the ability it says, or the best of the three.
 static func _species_ability(ch: Dictionary, sp: Dictionary) -> String:
 	var ab := str(sp.get("spell_ability", ""))
+	if ab == "":  # picked once, with the lineage ("choose the ability when you select the lineage"): what its first spell has
+		for x in U.ag(ch, "spells"):
+			if x is Dictionary and str(x.get("source", "")) == str(ch.identity.species) and str(x.get("ability", "")) in ["int", "wis", "cha"]:
+				return str(x.ability)
 	return ab if ab != "" else _best_of(ch, ["int", "wis", "cha"])
 
 static func _species_grown(ch: Dictionary, rec: Dictionary, total: int) -> void:

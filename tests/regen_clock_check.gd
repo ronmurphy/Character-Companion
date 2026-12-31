@@ -3,7 +3,7 @@
 # Through tests/all.sh (regen_clock): its own settings. -- OUT_DIR
 extends "res://tests/item_powers_check.gd"
 
-const ALL_REGEN := 30
+const ALL_REGEN := 38
 
 func _run() -> void:
 	var net = Net.get_net(self)
@@ -25,6 +25,7 @@ func _run() -> void:
 		_ring_clock(y)
 		_ioun_clock(y)
 		await _rests(y)
+		_in_a_fight(y)
 	if ran != ALL_REGEN:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or ALL_REGEN is old)" % [ran, ALL_REGEN])
 		failed += 1
@@ -221,3 +222,42 @@ func _rests(y: String) -> void:
 	ok(y + ": 0 HP short rest heals 0; with the DM's clock on, short_rest waits for the clock's hour", zero_rest and _hp(z) == z0, [zero_rest, _hp(z), z0])
 	net.role = ""
 	net.clock = {}
+
+# The review, 2026-12-31: due in a fight on a goblin's turn, it healed and took it back at every look (2 seconds), a line in
+# History each time; and a rage, with or without a ring, had the character's file written at every look.
+func _in_a_fight(y: String) -> void:
+	var net = Net.get_net(self)
+	var c := hero("Barbarian", 8, [], y)
+	c.hp["base"] = 70
+	c.state["damage"] = 40
+	add(c, "Ring of Regeneration")
+	_guest_clock(net, c, 1000)
+	net.fight = {"on": true, "id": "fr1", "round": 1, "t0": 1000, "cur": "gob", "list": [{"id": "gob", "dev": "", "name": "Goblin", "art": "goblin", "init": 20, "d": 10, "tie": 1, "conds": []}, {"id": "eri", "dev": net.my_id(), "name": "Eri", "init": 5, "d": 5, "tie": 1, "conds": []}]}
+	net._clock_tick()
+	var lines := func() -> int: return net.combat_log.filter(func(e): return str(e.get("k", "")) == "heal" and str(e.get("what", "")) == "Ring of Regeneration").size()
+	var hp0 := _hp(c)
+	net.fight.round = 100  # its 10 minutes
+	for i in 6:
+		net._clock_tick()
+	ok(y + " Ring of Regeneration, due in a fight on a goblin's turn: not yet", lines.call() == 0 and _hp(c) == hp0, [lines.call(), _hp(c), hp0])
+	net.fight.cur = "eri"
+	for i in 6:
+		net._clock_tick()
+	var got := _hp(c) - hp0
+	ok("…1d6 on their own turn, once", lines.call() == 1 and got >= 1 and got <= 6, [lines.call(), got])
+	net.fight.cur = "gob"
+	net._clock_tick()
+	ok("…the DM's Back to the goblin's turn takes it back", _hp(c) == hp0, [_hp(c), hp0])
+	# Its file: written when something changed.
+	var calm := hero("Barbarian", 8, [], y)
+	calm.state["effects"] = ["Rage"]
+	net.ch = calm
+	net._clock_tick()
+	var saves := [0]
+	var was: Callable = net.save_cb
+	net.save_cb = func(): saves[0] += 1
+	for i in 5:
+		net._clock_tick()
+	net.save_cb = was
+	ok(y + " a rage in a fight: nothing to write at each look", saves[0] == 0, saves)
+	net.fight = {}

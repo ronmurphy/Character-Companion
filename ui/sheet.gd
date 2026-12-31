@@ -2899,7 +2899,7 @@ func _target_fx(a := {}) -> Dictionary:
 	if a.has("flies"):
 		gap = 1  # a Dancing Sword is beside it, wherever you stand
 	if opp and a.get("ranged", false) != true:  # "right before the creature leaves your reach": its token may have moved on already (a caught missile thrown back isn't one)
-		gap = clampi(gap, 1, maxi(1, (10 if str(a.get("notes", "")).contains("Reach") else 5) / maxi(1, int(net.grid_feet()))))
+		gap = clampi(gap, 1, maxi(1, TargetPick.arm(a) / maxi(1, int(net.grid_feet()))))
 	# 2014's Feral Senses: "your inability to see it doesn't impose disadvantage on your attack rolls against it".
 	var feral: bool = not steed and not Edition.is_2024(ch) and load("res://core/effects.gd").has_feature(ch, "Feral Senses")
 	if feral:
@@ -2913,7 +2913,7 @@ func _target_fx(a := {}) -> Dictionary:
 	var eyes: Dictionary = Sight.of_block(load("res://core/monsters.gd").of(from_tk)) if steed else Sight.of_sheet(ch, s)
 	if Sight.sees_unseen(eyes, gap * int(net.grid_feet()), not steed and "Blinded" in Play.conditions(ch)):
 		conds = conds.filter(func(c): return str(c.get("n", "") if c is Dictionary else c) != "Invisible")
-	var seen: bool = not steed and "Invisible" in Play.conditions(ch) and Sight.sees_unseen(Sight.of_tok(net, tg), gap * int(net.grid_feet()), conds.any(func(c): return str(c.get("n", "") if c is Dictionary else c) == "Blinded"))
+	var seen: bool = not steed and "Invisible" in Play.conditions(ch) and (Fight.lit(net.my_entry()) or Sight.sees_unseen(Sight.of_tok(net, tg), gap * int(net.grid_feet()), conds.any(func(c): return str(c.get("n", "") if c is Dictionary else c) == "Blinded")))  # (Fight.lit: outlined by a Faerie Fire, no use to you)
 	var ex := {"unseen": not steed and "Invisible" in Play.conditions(ch) and not seen}
 	var dark := ""  # why it isn't seen from here, whether that costs the attack anything or not
 	if by_light and from_tk.size():
@@ -2974,7 +2974,7 @@ func _target_fx(a := {}) -> Dictionary:
 		reach = TargetPick.attack_reach_max(a)
 	elif not swears and str(a.get("kind", "")) == "weapon" and not f.toks.any(func(tk): return str(tk.get("id", "")) == str(oath.get("who", "-")) and int(tk.get("hp", 1)) <= 0) and not oath.is_empty():
 		dis.append("Your Oathbow's sworn enemy lives, and this isn't the bow")
-	var ranged: bool = a.get("ranged", false) == true or (str(a.get("kind", "")) == "weapon" and str(a.get("notes", "")).contains("Thrown") and gap * sq > (10 if str(a.get("notes", "")).contains("Reach") else 5))
+	var ranged: bool = a.get("ranged", false) == true or (str(a.get("kind", "")) == "weapon" and str(a.get("notes", "")).contains("Thrown") and gap * sq > TargetPick.arm(a))
 	if a.get("lance", false) and f.mine >= 0 and gap * sq <= 5:
 		dis.append("a Lance, and %s is within 5 ft" % str(tg.get("name", "the target")))
 	if ranged and f.mine >= 0:
@@ -3117,7 +3117,7 @@ func _thrown_far(a: Dictionary) -> bool:
 	var f := TargetPick.table_toks(get_tree())
 	if tg.is_empty() or f.mine < 0:
 		return false
-	return TargetPick.gap(f.toks[f.mine], tg) * maxi(1, int(net.grid_feet())) > (10 if notes.contains("Reach") else 5)
+	return TargetPick.gap(f.toks[f.mine], tg) * maxi(1, int(net.grid_feet())) > TargetPick.arm(a)
 
 # A spell's attack as _target_fx reads it: ranged when the spell says so, and unless it's Touch (or Self) when it says
 # nothing. A melee spell attack made from afar (Spiritual Weapon, Thorn Whip) minds no enemy beside you.
@@ -4222,6 +4222,8 @@ func _area_title(sp: Dictionary) -> String:
 # the history, nobody hit. how.save_only: a condition on a failed save and no damage now (Entangle, Web:
 # _sc_how), for each creature in it: the monsters' on the DM's card, a player's on their own device.
 func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: Dictionary, later := false, dice := "") -> void:
+	if dmg > 0 and ItemPlay.broken_by(ch, "damage").size():  # as _send_attack: a dragonborn's breath, Land's Aid
+		_status_saved.call_deferred()
 	var net = _table()
 	var only: bool = how.get("save_only", false) == true
 	if net == null or net.role == "" or (dmg <= 0 and not later and not how.has("each") and not only):
@@ -4300,7 +4302,7 @@ func _send_area(sp: Dictionary, place: Dictionary, dmg: int, type: String, how: 
 					net.hold_on(dev, str(h.get("conc_sp", sp.name)))  # off when this concentration ends
 			h.erase("cond")
 		if str(how.get("save_ab", "")).to_lower().begins_with("dex") and place.get("listed", false) != true:
-			var cov := int(TargetPick.cover_of(get_tree(), "" if at is Vector2 else _my_token_id(net), str(tk.get("id", "")), at).get("n", 0))
+			var cov := int(TargetPick.cover_of(get_tree(), "" if at is Vector2 else _my_token_id(net), str(tk.get("id", "")), at, true).get("n", 0))
 			if cov > nc:
 				h["cover"] = cov
 		hits.append({"dev": dev, "h": h})
@@ -6654,10 +6656,11 @@ func _hit_was_crit() -> bool:
 
 # Your melee reach: 5 ft, 10 with a Reach weapon (a glaive, a whip).
 func _melee_reach() -> int:
+	var ft := 5
 	for a in s.get("attacks", []):
-		if a is Dictionary and str(a.get("kind", "")) == "weapon" and a.get("ranged", false) != true and str(a.get("notes", "")).contains("Reach"):
-			return 10
-	return 5
+		if a is Dictionary and str(a.get("kind", "")) == "weapon" and a.get("ranged", false) != true:
+			ft = maxi(ft, TargetPick.arm(a))
+	return ft
 
 # How far your weapons reach, a bow's long range too: 2014's Branding Smite goes with any weapon attack.
 func _weapon_reach(ranged := true) -> int:
@@ -9113,6 +9116,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		var by_day: bool = load("res://core/walls.gd").place(_table().host_rec()) == "day"
 		if sun_n == "Light" and by_day:
 			lit = "me"
+		elif sun_n == "Daylight" and _rules() == "2024" and (not by_day or Veils.of(_table().host_rec()).any(func(v): return str(v.k) == "dark")):
+			lit = "spot"  # 2024: "an object that isn't being worn or carried"
 		elif sun_n != "Daylight" or not by_day or Veils.of(_table().host_rec()).any(func(v): return str(v.k) == "dark"):
 			var theirs := "On something a friend then carries" if sun_n == "Light" and _rules() == "2024" else "On something somebody else has"
 			lit = await _ask_type(sun_n, ["me", "spot"] if sun_n == "Daylight" else ["me", "them", "spot"], "", {"me": "On something I hold", "them": theirs, "spot": "At a spot on the map"}, "where does it shine from?",
@@ -9849,7 +9854,10 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		lines.append([foggy, t.text2])
 	lines.append_array(_veil_send(sp, veil, maxi(got, int(sp.level))))
 	if wall.has("wall") and _table() != null and _table().role != "":
-		_table().log_put(SpellWalls.line(_table(), str(sp.name), _who(), wall.wall, sp.get("concentration", false) == true, _rules(), {}, {"h": SpellWalls.hurt(str(sp.name), _rules(), int(U.num(U.orv(sp.computed.get("dc"), 0))), maxi(got, int(sp.level))), "hot": wall.get("hot", [])}))
+		var burns := SpellWalls.hurt(str(sp.name), _rules(), int(U.num(U.orv(sp.computed.get("dc"), 0))), maxi(got, int(sp.level)))
+		if into.size() and str(burns.get("type", "")) == str(into[0]):  # Transmuted Spell
+			burns["type"] = str(into[1])
+		_table().log_put(SpellWalls.line(_table(), str(sp.name), _who(), wall.wall, sp.get("concentration", false) == true, _rules(), {}, {"h": burns, "hot": wall.get("hot", [])}))
 		lines.append(["It stands on the map till it ends", t.text2])
 	if str(sp.name) in ["Counterspell", "Dispel Magic"]:
 		lines.append_array(_stops_words(sp, foe, maxi(got, int(sp.level))))
@@ -10949,6 +10957,9 @@ func _summon_info(n: String) -> void:
 # form: the Arcane Hand's other ways (_hand_form), "" its fist and every weapon's attack.
 func summon_turn(n: String, form := "") -> void:
 	if _blocked("bonus"):  # its attack is the bonus action, on your turn (the cast's own was one already)
+		return
+	if form == "" and ItemPlay.cloud(ch):  # (the attack is yours: a Spiritual Weapon out since before)
+		_toast(n, ItemPlay.CLOUD_WHY, "")
 		return
 	var i := _spell_at(n)
 	var rec := {}

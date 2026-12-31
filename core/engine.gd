@@ -183,9 +183,11 @@ static func _exhausted(ch: Dictionary, v: float) -> float:
 	var y24 := Edition.is_2024(ch)
 	var slow := Lasting.of(U.ag(U.dg(ch, "state"), "conditions"))
 	var spirited: bool = U.dg(ch, "state").get("spirited", false) == true  # in a foe's Spirit Guardians (core/table_net.gd _spirited_tick)
-	if v > 0 and ((exh >= 2 and not y24) or spirited or Lasting.HALF in slow or (Lasting.SLOWED in slow and ItemPlay.free_of(ch) == "")):  # (Slowed: the spell, and magic can't slow this one)
+	# Freedom of Movement and its kin, both years: magic can't slow this one (the Slow spell, Spirit Guardians, a Ray of Frost).
+	var free: bool = (spirited or Lasting.SLOWED in slow or Lasting.CHILLED in slow) and ItemPlay.free_of(ch) != ""
+	if v > 0 and ((exh >= 2 and not y24) or (spirited and not free) or Lasting.HALF in slow or (Lasting.SLOWED in slow and not free)):
 		v = floorf(v / 10.0) * 5.0  # half (once, whatever halves it: the Slow spell too), in whole 5 ft. squares
-	if v > 0 and Lasting.CHILLED in slow:
+	if v > 0 and Lasting.CHILLED in slow and not free:
 		v = maxf(0.0, v - 10.0)
 	if v > 0 and exh > 0 and y24:
 		v = maxf(0.0, v - 5.0 * exh)
@@ -1161,7 +1163,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 					continue
 				var desc := str(a.get("desc", ""))
 				var rg := RegEx.create_from_string("range (\\d+)/(\\d+) ft").search(desc)
-				var note := ("Range (%s/%s)" % [rg.get_string(1), rg.get_string(2)]) if rg != null else ("Reach" if "reach 10" in desc or "reach 15" in desc else "")
+				var note := ("Range (%s/%s)" % [rg.get_string(1), rg.get_string(2)]) if rg != null else ("Reach 15 ft" if "reach 15" in desc else "Reach" if "reach 10" in desc else "")
 				attacks.append({"name": str(a.name), "kind": "weapon", "stuff": "plain", "toHit": int(U.num(a.hit)), "parts": [{"label": bname, "value": int(U.num(a.hit))}],
 					"proficient": true, "damage": "%s %s" % [str(a.dmg[0].get("dice", "")), str(a.dmg[0].get("type", "")).capitalize()], "notes": note, "beast": bname})
 				if Lasting.by_str(bm, a):

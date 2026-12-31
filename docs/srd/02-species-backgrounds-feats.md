@@ -37,7 +37,7 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | Fire's Burn, Frost's Chill, Hill's Tumble: more on a hit | | p. 85 | `core/gifts.gd ON_HIT`, asked once the DM's device says it hit | gifts | **fixed** |
 | Storm's Thunder: a reaction, 1d8 thunder back, no save | | p. 85 | `core/reactions.gd KNOWN`: at one within 60 ft, not after a hit that knocked you out | gifts, srd_1228_table | **fixed** |
 | Cloud's Jaunt: teleport 30 ft | | p. 85 | A row in the bonus actions that spends its use; the player moves the token | | right, no check |
-| Breath Weapon: an area, a save, dice by level | p. 5: an action, 2d6 to 5d6, once a rest | p. 84: in place of one attack, 1d10 to 4d10 | `core/breath.gd`, `ui/sheet.gd breathe`: from its counter or the turn's Action list, placed and saved against as an area spell is, but no spell. Another book's dragonborn: its words | class_leftovers | **fixed** |
+| Breath Weapon: an area, a save, dice by level | p. 5: an action, 2d6 to 5d6, once a rest | p. 84: in place of one attack, 1d10 to 4d10 | `core/breath.gd`, `ui/sheet.gd breathe`: from its counter or the turn's Action list, placed and saved against as an area spell is, but no spell. The damage ends 2024's Invisibility and Sanctuary. Another book's dragonborn: its words | class_leftovers, duet31_sheet | **fixed** |
 | Stonecunning / Artificer's Lore: twice the proficiency bonus on some History checks | p. 4, 6 | (another trait) | Offered on each History check's row, the sheet's and the DM's, over the proficiency that's in it already: the player says whether it's about that (`core/again.gd lore`) | everyday | **fixed** |
 | Stonecunning: tremorsense 60 ft for 10 minutes |  | p. 84 | A row in the bonus actions that spends its use |  | **partly**: Using it spends the use and gives nothing: no 10-minute effect on the sheet and the map shows no creatures within 60 ft (map_shade knows darkvision, blindsight and truesight only). [M · sometimes] |
 | Trance: a long rest in 4 hours | p. 4 | p. 84 | The words; the DM's clock adds 8 hours | | at the table |
@@ -63,7 +63,7 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | Alert: the proficiency bonus on initiative | | p. 87 | `core/maker.gd _origin_feat` | maker | right |
 | Alert: swap initiative with an ally | | p. 87 | A card once you've rolled (`ui/turn_ui.gd _swap_card`, `core/fight.gd swap_with`): the players who have rolled too, until the first turn; not an NPC. One the host refuses is said, and the card comes back | table_rules | **fixed** |
 | Magic Initiate: two cantrips and a level 1 spell, free once a long rest | | p. 87 | `core/maker.gd _origin_feat` | maker | right |
-| Savage Attacker: a weapon's dice twice, once a turn | | p. 87 | `ui/sheet.gd _damage_roll`, the better roll kept | gifts | **fixed** |
+| Savage Attacker: a weapon's dice twice, once a turn | | p. 87 | `ui/sheet.gd _damage_roll`, the better roll kept; not a beast's bite in Wild Shape | gifts, duet31_fight | **fixed** |
 | Skilled: any three skills or tools | | p. 87 | `core/maker.gd` | tool_picks | right |
 | Ability Score Increase: +2 or +1 and +1, 20 at most | p. 60, 75 | p. 87 | `core/level_up.gd` | level_up | right |
 | Grappler: advantage against the one you hold | p. 75 | p. 87 | `ui/sheet.gd _target_fx`; a mimic's in `ui/dm_card.gd` | gifts | **fixed** |

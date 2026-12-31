@@ -5,7 +5,7 @@ extends "res://tests/turn_start_check.gd"
 
 const MonsterCast := preload("res://core/monster_cast.gd")
 const MonsterSaves := preload("res://core/monster_saves.gd")
-const THESE := 56
+const THESE := 61
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -38,6 +38,14 @@ func _stalker() -> void:
 	ok("…surprised too: they cancel out, one d20", of.call(tk, "2024").all(func(e): return int(e.d) == int(e.two[0])))
 	ok("2014's has no such rule", of.call(tk.merged({"ed": "2014"}, true), "").all(func(e): return int(e.d) == int(e.two[0])))
 	ok("…nor has a 2024 imp, that can turn invisible", of.call(tk.merged({"art": "imp"}, true), "").all(func(e): return int(e.d) == int(e.two[0])))
+	# One d20 for all the enemies (the house rule): one who joins gets that die, not the stalker's higher one (the review,
+	# 2026-12-31).
+	var same := range(40).all(func(_i):
+		var f := Fight.start([tk], "dm", [], {}, [], Callable(), {}, "all")
+		Fight.follow_tokens(f, [tk, {"id": "g", "name": "Goblin", "art": "goblin", "ed": "2024"}], "dm", Callable(), [], {}, [], "all")
+		var g: Dictionary = Fight.entry(f, "g")
+		return g.size() > 0 and int(g.d) == int(Fight.entry(f, "s").two[0]) and int(g.init) == int(g.d) + int(g.mod))
+	ok("one die for all enemies: a goblin that joins has that die", same)
 
 # ---------- Harm on a player ----------
 
@@ -97,6 +105,10 @@ func _slip(y: String) -> void:
 	ui._slip_free()
 	var line: Array = net.combat_log.filter(func(e): return e.get("free") is Dictionary)
 	ok(y + ": 5 ft of her movement, and no action", int(net.my_turn().get("moved", 0)) == 5 and net.my_turn().get("action", false) != true and line.size() == 1 and str(line[0].free.slip) == "Freedom of Movement", [net.my_turn(), line])
+	# The review, 2026-12-31: a DM's older app knows only a check's total; a double tap costs once.
+	ok(y + ": enough for a DM's app of before, too", int(line[0].free.get("tot", 0)) >= 30 and str(line[0].free.get("ab", "")) == "Freedom of Movement", line)
+	ui._slip_free()
+	ok(y + ": …tapped twice: 5 ft all the same", int(net.my_turn().get("moved", 0)) == 5, net.my_turn())
 	await _player_done()
 
 # ---------- a ghost in a wall ----------

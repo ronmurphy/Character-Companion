@@ -90,8 +90,11 @@ static func for_hit(ch: Dictionary, dmg_type := "", h := {}) -> Array:
 	# app says no distance.
 	var blind: bool = Play.has_condition(ch, "Blinded") or h.get("unseen", false) == true
 	var fell: bool = Play.death_state(ch) != ""
+	# It came to nothing (saved with Evasion, immune): no damage taken to answer, or to take some off. What temporary hit
+	# points took counts (Duet's list, 2026-12-31, M2). Wrath of the Storm answers the hit itself.
+	var unhurt: bool = h.has("taken") and int(h.taken) <= 0
 	var no_use := func(n: String, k: Dictionary) -> bool:
-		return (fell and n in AFTER) or (n == "Retaliation" and ItemPlay.cloud(ch)) or (k.get("sees", false) and blind) or int(h.get("ft", 0)) > int(k.get("within", 9999))
+		return (unhurt and (n in AFTER or str(k.get("effect", "")) in ["halve", "reduce"])) or (fell and n in AFTER) or (n == "Retaliation" and ItemPlay.cloud(ch)) or (k.get("sees", false) and blind) or int(h.get("ft", 0)) > int(k.get("within", 9999))
 	# The DM's Hurt (a trap, a fall: ui/hurt_heal.gd sends no attack and no roll) isn't an attack:
 	# no Shield, Uncanny Dodge or Parry (seen the same night).
 	var save: bool = str(h.get("save_ab", "")) != "" or h.get("is_save", false) == true \
@@ -325,7 +328,9 @@ static func use(ch: Dictionary, r: Dictionary, hit: Dictionary) -> Dictionary:
 			if dc == 0:
 				out.lines = ["→ %s · no save" % hit.get("from", "the attacker"), "%d %s · %s" % [int(roll.total), r.type, roll.text]]
 		"shield":
-			var ac := int(c.armorClass.total) - (5 if ItemPlay.shielded(ch) else 0)  # one up already: its +5 isn't the base
+			# The AC the hit was against, its cover in it ("including against the triggering attack"; Duet's list, 2026-12-31,
+			# M1), else the sheet's. One up already: its +5 isn't the base.
+			var ac := (int(hit.get("ac", 0)) if int(hit.get("ac", 0)) > 0 else int(c.armorClass.total)) - (5 if ItemPlay.shielded(ch) else 0)
 			var roll := int(hit.get("roll", 0))
 			out["ac"] = ac
 			out["new_ac"] = ac + 5

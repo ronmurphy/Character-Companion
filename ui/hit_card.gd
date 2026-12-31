@@ -866,7 +866,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 			var b: int = M.save_bonus(st, ab)
 			# Its save: the monster's own dice (its bonus is the DM's to tell).
 			s.rolls.append(CombatLog.roll("%s save" % ab.substr(0, 3).to_upper(), "", "DC %d" % dc, false, true))
-			s["cov"] = {"n": 0, "auto": _auto_cover(tree, net, r, id) if ab.to_lower().begins_with("dex") else {}, "ab": ab.substr(0, 3).to_upper(), "d": SaveEdge.best(edge, d, d2), "dice": SaveEdge.dice(d, d2), "edge": edge, "b": b, "dc": dc}
+			s["cov"] = {"n": 0, "auto": _auto_cover(tree, net, r, id, true) if ab.to_lower().begins_with("dex") else {}, "ab": ab.substr(0, 3).to_upper(), "d": SaveEdge.best(edge, d, d2), "dice": SaveEdge.dice(d, d2), "edge": edge, "b": b, "dc": dc}
 			lands = _cover_put(s, int(s.cov.auto.get("n", 0)))
 		else:
 			s.how = "roll its save; tap if it saved"
@@ -1033,9 +1033,9 @@ static func _dm_holder(tree: SceneTree, s: Dictionary) -> Control:
 # The map's cover for the creature a player's attack or DEX save is at, from the attacker, or from
 # where an area spell lands (r.origin). What pays no heed to it (r.no_cover: Sacred Flame, a Wand of
 # the War Mage's half) is taken off here; the DM's tap can still put it on.
-static func _auto_cover(tree: SceneTree, net, r: Dictionary, id: String) -> Dictionary:
+static func _auto_cover(tree: SceneTree, net, r: Dictionary, id: String, area := false) -> Dictionary:
 	var o = r.get("origin")
-	var got: Dictionary = load("res://ui/target_pick.gd").cover_of(tree, _from_id(net, r), id, Vector2(float(o[0]), float(o[1])) if o is Array and o.size() == 2 else null)
+	var got: Dictionary = load("res://ui/target_pick.gd").cover_of(tree, _from_id(net, r), id, Vector2(float(o[0]), float(o[1])) if o is Array and o.size() == 2 else null, area)
 	return {} if int(got.get("n", 0)) <= int(r.get("no_cover", 0)) else got
 
 # Counts n of cover (0, 2 or 5) in this attack or save: its words (how, short, History's roll) and

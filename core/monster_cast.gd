@@ -57,6 +57,7 @@ const LEAVES := {
 		"Guiding Bolt": {"puts": {"mark": "Guiding", "till": "end", "say": "the next attack roll on them has advantage"}},
 		"Ray of Sickness": {"puts": {"conds": ["Poisoned"], "till": "end"}},
 		"Thunderwave": {"rec": {"move": "pushed 10 feet away"}},
+		"Faerie Fire": {"rec": {"marks": [Lasting.OUTLINED], "left": 10}},
 		"Mind Spike": {"rec": {"say": "their place is known to it while it lasts: no hiding from it, and being invisible doesn't help"}},
 		"Harm": {"rec": {"drain": {"type": "Necrotic", "least": 1}}},
 		"Acid Arrow": {"later": {"dice": "2d4", "up": 1}},

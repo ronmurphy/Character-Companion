@@ -282,9 +282,10 @@ static func time_back(ch: Dictionary, c: Dictionary) -> Array:
 	return out
 
 # Regeneration items (Ring of Regeneration: 1d6 each 10 min; Ioun Stone of Regeneration: 15 each hour)
-# as the clock advances to c.e. woke_at: the second a stable character came to with 1 HP during this step.
-static func regen_tick(ch: Dictionary, c: Dictionary, woke_at := -1) -> Array:
-	stamp(ch, c)
+# as the clock advances to c.e. woke_at: the second a stable character came to with 1 HP during this step. fighting: as
+# for stamp and run_out, or what counts its rounds goes on and off the clock at every look (a save of the file each time).
+static func regen_tick(ch: Dictionary, c: Dictionary, woke_at := -1, fighting := false) -> Array:
+	stamp(ch, c, fighting)
 	if not (ch.get("state") is Dictionary) or not (ch.state.get("clk") is Dictionary):
 		return []
 	var k: Dictionary = ch.state.clk
@@ -292,7 +293,7 @@ static func regen_tick(ch: Dictionary, c: Dictionary, woke_at := -1) -> Array:
 	if rg.is_empty():
 		return []
 	var Play = load("res://core/play.gd")
-	var e := int(c.e)
+	var e := int(c.e) - int(c.get("slack", 0))  # in a fight, on their own turn, as run_out: regen_back (_later) goes by it too
 	var before := {}
 	var healed := []
 	var total_got := 0

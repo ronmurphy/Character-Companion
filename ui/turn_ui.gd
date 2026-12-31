@@ -2520,13 +2520,14 @@ func _move_tile(tu: Dictionary, kit: Dictionary) -> Control:
 	# Prone: "Stand up · 15 ft" on the tile; it takes half your speed (the user's pick A, 2026-12-09).
 	if not ch.is_empty() and Play.has_condition(ch, "Prone"):
 		var half := int(kit.get("fly" if cloud else "walk", 30)) / 2
-		var su := K.P({"fill": Color(t.accent, 0.9) if left >= half else Color(t.text2, 0.3), "radius": 12},
+		var can_up: bool = left >= half and half > 0  # (at speed 0 nobody stands up, both years)
+		var su := K.P({"fill": Color(t.accent, 0.9) if can_up else Color(t.text2, 0.3), "radius": 12},
 			K.L("Stand up · %d ft" % half, t.fb, 12, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [10, 3, 10, 3])
 		su.name = "StandUp"
 		su.mouse_filter = Control.MOUSE_FILTER_STOP
-		su.tooltip_text = "Standing up takes half your speed" if left >= half else "Not enough movement left to stand up"
+		su.tooltip_text = "Standing up takes half your speed" if can_up else ("Not enough movement left to stand up" if half > 0 else "Your speed is 0: you can't stand up")
 		K.on_tap(su, func():
-			if left >= half:
+			if can_up:
 				_stand_up(half))
 		extras.add_child(su)
 	elif not ch.is_empty() and not riding and not cloud and Play.immune_to(ch, "Prone") == "" and (allowed > 0 or Bonus.rules(ch) != "2024"):  # 2024: "you can't do so if your Speed is 0"
@@ -2692,11 +2693,15 @@ func _slip_free() -> void:
 	var me: Dictionary = net.my_entry()
 	if tu.is_empty() or me.is_empty() or not Play.has_condition(ch, "Grappled") or _slip_left(tu, _turn_kit()) < 5:
 		return
+	if Time.get_ticks_msec() - int(tu.get("slip_at", -9999)) < 4000:  # a double tap: Grappled comes off on the DM's device
+		return
+	tu["slip_at"] = Time.get_ticks_msec()
 	tu.moved = int(tu.get("moved", 0)) + 5
 	tu["slipped"] = int(tu.get("slipped", 0)) + 5
 	tu.did.append("Got free")
+	# (ab, tot: for a DM's older app, which knows only a check's total. It says "Freedom of Movement 99 against DC 14: free".)
 	net.log_put({"k": "fight", "text": "%s slips free: 5 ft of movement (%s)." % [str(me.get("name", net.char_name(ch))), ItemPlay.free_of(ch)], "dev": net.device_id(),
-		"free": {"id": str(me.get("id", "")), "slip": ItemPlay.free_of(ch)}, "who": net.char_name(ch), "at": Time.get_unix_time_from_system()})
+		"free": {"id": str(me.get("id", "")), "slip": ItemPlay.free_of(ch), "ab": ItemPlay.free_of(ch), "tot": 99}, "who": net.char_name(ch), "at": Time.get_unix_time_from_system()})
 	net.turn_changed.emit()
 
 # "You can drop prone without using any of your speed" (2014), "without using an action or any of your Speed" (2024).

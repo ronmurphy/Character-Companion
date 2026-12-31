@@ -317,7 +317,9 @@ Look here before reporting or changing one of these. A choice stands until the o
   - Stone, Ice and Force stop a walk, but not whoever flies; the DM can move a token through all the same.
   - Fire, Thorns, Prismatic ("opaque", "blocks line of sight") and Stone stop a look and a shot, as the DM's own walls do. Force
     (invisible) and Ice (no book says it hides you) stop a shot only. An area is stopped by the solid ones: fire is no cover
-    from a Fireball. Blade Barrier's three-quarters cover is the DM's.
+    from a Fireball, on the save too. Blade Barrier's three-quarters cover is the DM's.
+  - A step along inside a Wall of Fire, or 2014's Thorns, isn't "enters the wall"; ending the turn there still counts.
+    2024's Thorns say "enters a space in the wall", so there a step inside counts, once a turn.
   - Whoever stands in its squares is in the wall, not on one side of it: seen, hit and healed from both sides, and they see out
     of both. Past them it stops a look and a shot as before (`core/walls.gd` clear_of; the review, 2026-12-30).
   - Thorns cost 4 feet for each foot, Blade Barrier double.
@@ -415,7 +417,7 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **2014's Winged Boots, "2 hours for every 12 they aren't in use"**: a long rest brings 2 hours back.
 - **Wings of Flying's 1d12 hours** without the DM's clock: a short rest is 1 of them, a long rest 8.
 - **Magic can't paralyze, restrain or slow you** (Freedom of Movement, the Oil of Slipperiness, a Ring of Free Action): the app
-  stops what comes as a spell's or a magic effect's save, and the Slow spell's halved speed. A condition the DM puts on by
+  stops what comes as a spell's or a magic effect's save, the Slow spell's and a foe's Spirit Guardians' halved speed, and a Ray of Frost's 10 feet. A condition the DM puts on by
   hand comes, with a word to say so if it was magic.
 - **2024's Empowered Strikes**: force unless the player taps it back, since hardly anything resists force.
 - **2014's Elemental Affinity**: the resistance is a switch that takes the point; the app doesn't check that a spell of that

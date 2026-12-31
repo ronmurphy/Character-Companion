@@ -2,7 +2,7 @@
 
 Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whether it's in. Made by `cc-srd-index.py` from the pages in `docs/srd/`: change a rule's State there, not here, and run it again.
 
-**1603 rules: 1231 done, 222 at the table (nothing to build), 150 left. 89% done.**
+**1603 rules: 1233 done, 222 at the table (nothing to build), 148 left. 89% done.**
 
 ## What's left, the ones a table meets most first
 
@@ -11,7 +11,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Find Familiar** (partly, large, with: summon tokens): The cast makes no creature: no familiar token with a form's stat block (Beast of CR 0 in 2024), its own initiative, and no way to dismiss it or attack through it. [spells-1](srd/spells-1.md)
 - [ ] **Conjure Animals** (partly, large, with: summon tokens): 2014: no beasts are chosen or put on the map (1, 2, 4 or 8, more with higher slots). 2024: no Large pack token to move 30 ft with you, and no advantage on STR saves within 5 ft of it. [spells-3](srd/spells-3.md)
 
-### Sometimes (33)
+### Sometimes (32)
 
 - [ ] **Brewing a Potion of Healing: 25 gp, a day** (missing, small, with: crafting): 2024: a Herbalism Kit's proficiency, 25 gp and a day make a Potion of Healing. [07-equipment](srd/07-equipment.md)
 - [ ] **Scribing a scroll: days and gp by level** (missing, small, with: crafting): 2024: a prepared spell written as a scroll: Arcana or the supplies, days and gp by its level. [07-equipment](srd/07-equipment.md)
@@ -45,9 +45,8 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Sleet Storm** (partly, medium, with: darkness): Prone, the lost concentration and whoever came in later are done at a turn's start; still lacking: the save as one enters the area mid-turn, its ground as difficult terrain, and being heavily obscured in it. [spells-3](srd/spells-3.md)
 - [ ] **Animate Dead** (missing, large, with: summon tokens): The cast makes no skeleton or zombie token (two more a slot level) under the caster's orders, and the 24 hours of control and its renewal aren't kept. [spells-3](srd/spells-3.md)
 - [ ] **Polymorph** (partly, large, with: beast shape): The save and words are right; a player (or a creature) made a beast doesn't get its stat block, attacks, hit points and token: open the Wild Shape list by CR for whoever it's cast on, no use spent, and end it at 0 HP (2014) or no temporary HP (2024). [spells-4](srd/spells-4.md)
-- [ ] **Wall of Fire** (partly, large, with: wall on the map): Everyone it appears on is ticked now, not one; the players too, each with their own save (2026-12-27); still lacking: the line or ring placed and drawn on the map. [spells-4](srd/spells-4.md)
 
-### Rare (115)
+### Rare (114)
 
 - [ ] **After level 20: a feat for every 30,000 XP (the DM may)** (missing, small): Nothing counts 30,000 XP steps above 355,000 or offers the feat. [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **Traits, ideals, bonds, flaws, with the Acolyte's tables** (missing, small, with: character details): The Notes pages are there; no tables to roll or pick traits, ideals, bonds and flaws from (the Acolyte's are the only ones in the free rules). [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
@@ -76,8 +75,10 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Light** (partly, small, with: light on cast): in 2014 a hostile holder's DEX save is said, not sent. [spells-0](srd/spells-0.md)
 - [ ] **Antilife Shell** (missing, small, with: aura ring): No 10-ft ring round the caster's token (core/srd_spells.gd:157 AURAS has two spells), and nothing says who may not come in or reach through. [spells-5](srd/spells-5.md)
 - [ ] **Reincarnate** (partly, small): The cast only takes the slot and materials: it isn't among the spells that bring a dead player back, and the new body isn't rolled (2014 d100, 2024's own table). The new species' traits are for the DM and player. [spells-5](srd/spells-5.md)
+- [ ] **Blade Barrier** (partly, small): Its three-quarters cover is the DM's. [spells-6](srd/spells-6.md)
 - [ ] **Flesh to Stone** (partly, small): 2024: a first save made doesn't put Speed 0 on it until the caster's next turn, only a note; both years: stone for good after the full minute of concentration is by hand. [spells-6](srd/spells-6.md)
 - [ ] **Wind Walk** (missing, small): Nothing is put on the caster and up to ten others: a fly speed of 300 and resistance (2014 nonmagical weapons, 2024 B/P/S) for 8 hours, and the minute to change back. [spells-6](srd/spells-6.md)
+- [ ] **Incendiary Cloud** (partly, small): It stays where it was cast: both years it moves 10 feet away from its caster, in a direction they choose, as each of their turns starts. [spells-8](srd/spells-8.md)
 - [ ] **Imprisonment** (missing, small, with: save to the DM's card): No WIS save to the DM's card, nor which prison was chosen as what a failure does. [spells-8](srd/spells-8.md)
 - [ ] **A trinket: a roll on a d100** (missing, medium, with: character details): No trinket: a table of 100 to roll or pick from in the creator, added to Gear. [01-making-a-character](srd/01-making-a-character.md)
 - [ ] **Grappler: pin, both Restrained** (missing, medium, with: Grappler): 2014: an action on a creature you hold, another grapple check, that puts Restrained on both. [02-species-backgrounds-feats](srd/02-species-backgrounds-feats.md)
@@ -136,9 +137,11 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Alter Self** (missing, medium): The option isn't asked at the cast: Natural Weapons should change the Unarmed Strike (1d6, 2014 magic +1, 2024 your casting ability), Aquatic Adaptation should give a swim speed, and an action should swap the option. [spells-2](srd/spells-2.md)
 - [ ] **Arcane Hand** (partly, medium, with: summon tokens): The hand's token has no AC 20 or hit points and can't be targeted or destroyed (only a steed's gets them, core/table_net.gd:10693); its half cover is words. [spells-5](srd/spells-5.md)
 - [ ] **Telekinesis** (partly, medium): 2014: after your check, the DM's card should roll the creature's Strength check and put Restrained on it until the end of your next turn; today both are words. [spells-5](srd/spells-5.md)
+- [ ] **Wall Of Stone** (partly, medium): Its AC 15 and 30 HP an inch, and the DEX save of one closed in, are the DM's. [spells-5](srd/spells-5.md)
 - [ ] **Eyebite** (partly, medium, with: save to the DM's card): No choice of asleep, panicked or sickened and no WIS save sent to the DM's card (2014 and 2024), at the cast or with the action on later turns. [spells-6](srd/spells-6.md)
 - [ ] **Globe of Invulnerability** (missing, medium, with: aura ring): No 10-ft ring round the caster, and the DM's card doesn't say that a spell of level 5 or lower (one more a slot level) cast from outside does nothing to those in it. [spells-6](srd/spells-6.md)
 - [ ] **Irresistible Dance** (partly, medium, with: dice marks): The dancer's disadvantage on attacks and DEX saves and the advantage on attacks against it aren't given to the rolls (a mark, as Faerie Fire's), and 2024's made save (dances till its next turn ends) is a note. [spells-6](srd/spells-6.md)
+- [ ] **Wall of Ice** (partly, medium): Its panels' AC 12 and 30 HP aren't counted, so breaking one and the cold air it leaves are by hand. [spells-6](srd/spells-6.md)
 - [ ] **Plane Shift** (partly, medium, with: save to the DM's card): 2014: it always aims and rolls to hit, even to travel with friends, and a hit sends the DM nothing: ask travel or banish first, then send the hit with its CHA save. 2024 is the table's. [spells-7](srd/spells-7.md)
 - [ ] **Reverse Gravity** (partly, medium, with: save to the DM's card): The 50-ft-radius cylinder can't be placed and no DEX save (to hold on) or fall goes to the DM's card. [spells-7](srd/spells-7.md)
 - [ ] **Symbol** (partly, medium, with: save to the DM's card): Only Death's 10d10 is there: ask which glyph at the cast (eight in 2014, six in 2024) and send its own save and condition when it goes off. [spells-7](srd/spells-7.md)
@@ -157,11 +160,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] **Animate Objects** (missing, large, with: summon tokens): No objects as tokens with their stats (2014 by size, up to ten; 2024 as many as the casting modifier) and no bonus action to send them in to attack. [spells-5](srd/spells-5.md)
 - [ ] **Conjure Elemental** (partly, large, with: summon tokens): 2014: no CR 5 elemental on the map, nor its turning hostile when concentration breaks. 2024: no spirit token, and the Restrained one's save at each turn's start for 4d8 is only words. [spells-5](srd/spells-5.md)
 - [ ] **Summon Dragon** (missing, large, with: summon tokens): 2024 only: no Draconic Spirit token with its stat block (AC 14 + level, 50 HP + 10, as the page has it) that acts right after the caster. [spells-5](srd/spells-5.md)
-- [ ] **Wall Of Force** (missing, large, with: wall on the map): The panels, dome or sphere can't be placed or drawn, and nothing stops movement through it on the map. [spells-5](srd/spells-5.md)
-- [ ] **Wall Of Stone** (missing, large, with: wall on the map): The ten panels can't be placed or drawn as walls that block movement and sight, with AC 15 and 30 HP an inch; no DEX save for one closed in. [spells-5](srd/spells-5.md)
-- [ ] **Blade Barrier** (partly, large, with: wall on the map): The wall (line or ring) isn't placed or drawn, so who enters it, its difficult terrain and its three-quarters cover are by hand. [spells-6](srd/spells-6.md)
-- [ ] **Wall of Ice** (partly, large, with: wall on the map): The panels aren't placed or drawn, nor their AC 12 and 30 HP, so breaking one and the cold air it leaves are by hand. [spells-6](srd/spells-6.md)
-- [ ] **Wall of Thorns** (partly, large, with: wall on the map): The wall isn't placed or drawn, so who enters it or ends a turn there, the blocked sight and the slow going are by hand. [spells-6](srd/spells-6.md)
 - [ ] **Tsunami** (partly, large, with: wall on the map): 2024 only: the wall isn't placed, drawn or moved 50 ft each turn, so who it reaches is ticked by hand. [spells-8](srd/spells-8.md)
 - [ ] **True Polymorph** (missing, large, with: beast shape): No WIS save goes to the DM's card (2014 not a shapechanger), and nobody takes the new form: the save is small, the form is Polymorph's work. [spells-8](srd/spells-8.md)
 
@@ -169,7 +167,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 - summon tokens: 15
 - save to the DM's card: 7
-- wall on the map: 7
 - crafting: 5
 - mounts: 4
 - absorb a spell: 3
@@ -1729,11 +1726,10 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [Spells: level 4](srd/spells-4.md)
 
-27 done, 4 at the table, 3 left.
+28 done, 4 at the table, 2 left.
 
 - [ ] Giant Insect
 - [ ] Polymorph
-- [ ] Wall of Fire
 - [x] Aura of Life
 - [x] Banishment
 - [x] Black Tentacles
@@ -1761,6 +1757,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Resilient Sphere
 - [x] Stoneskin
 - [x] Vitriolic Sphere
+- [x] Wall of Fire
 - Arcane Eye (at the table)
 - Locate Creature (at the table)
 - Secret Chest (at the table)
@@ -1768,7 +1765,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [Spells: level 5](srd/spells-5.md)
 
-20 done, 9 at the table, 9 left.
+21 done, 9 at the table, 8 left.
 
 - [ ] Animate Objects
 - [ ] Antilife Shell
@@ -1777,7 +1774,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Reincarnate
 - [ ] Summon Dragon
 - [ ] Telekinesis
-- [ ] Wall Of Force
 - [ ] Wall Of Stone
 - [x] Awaken
 - [x] Cloudkill
@@ -1799,6 +1795,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Modify Memory
 - [x] Raise Dead
 - [x] Scrying
+- [x] Wall Of Force
 - Commune (at the table)
 - Commune With Nature (at the table)
 - Creation (at the table)
@@ -1811,7 +1808,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [Spells: level 6](srd/spells-6.md)
 
-13 done, 9 at the table, 8 left.
+14 done, 9 at the table, 7 left.
 
 - [ ] Blade Barrier
 - [ ] Eyebite
@@ -1819,7 +1816,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [ ] Globe of Invulnerability
 - [ ] Irresistible Dance
 - [ ] Wall of Ice
-- [ ] Wall of Thorns
 - [ ] Wind Walk
 - [x] Chain Lightning
 - [x] Circle of Death
@@ -1834,6 +1830,7 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Planar Ally
 - [x] Sunbeam
 - [x] True Seeing
+- [x] Wall of Thorns
 - Create Undead (at the table)
 - Find the Path (at the table)
 - Guards and Wards (at the table)
@@ -1870,10 +1867,11 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 
 ## [Spells: levels 8 and 9](srd/spells-8.md)
 
-25 done, 8 at the table, 8 left.
+24 done, 8 at the table, 9 left.
 
 - [ ] Antipathy/Sympathy
 - [ ] Holy Aura
+- [ ] Incendiary Cloud
 - [ ] Maze
 - [ ] Tsunami
 - [ ] Imprisonment
@@ -1886,7 +1884,6 @@ Every rule of the free rules (SRD 5.1 and 5.2.1) read beside the app, and whethe
 - [x] Earthquake
 - [x] Feeblemind
 - [x] Glibness
-- [x] Incendiary Cloud
 - [x] Mind Blank
 - [x] Power Word Stun
 - [x] Sunburst

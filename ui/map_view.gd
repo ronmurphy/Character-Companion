@@ -7235,6 +7235,8 @@ func speed_squares(tk: Dictionary, best := false, walk := false) -> int:
 	var ft := speed_feet(str(Monsters.of(tk).get("speed", "30")), best and way == "", walk or is_prone(tk) or way != "")
 	if way != "" and way_ft(tk, way) > 0:
 		ft = way_ft(tk, way)
+	if ft <= 0:
+		return 0  # (2014's shrieker: speed 0 ft.)
 	var slow := slowed_ft(tk, ft)
 	if slow > 0:
 		return maxi(0, ft - slow) / maxi(1, MP.feet(current()))

@@ -32,7 +32,7 @@ static func attacks(s: Dictionary) -> Array:
 		var notes := str(a.get("notes", ""))
 		var far: bool = a.get("ranged", false) == true or (str(a.kind) == "spell" and TP.attack_reach(a) > 10)
 		var thrown: bool = notes.contains("Thrown") and notes.contains("Range (")
-		out.append({"a": a, "melee": not far, "ranged": far or thrown, "reach": 10 if notes.contains("Reach") else 5,
+		out.append({"a": a, "melee": not far, "ranged": far or thrown, "reach": TP.arm(a),
 			"range": TP.attack_reach(a) if far or thrown else 0, "avg": Brain.average([{"dice": str(a.get("damage", "0"))}])})
 	return out
 

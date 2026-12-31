@@ -476,7 +476,7 @@ static func burst(tu, r: Dictionary, typed := false) -> void:
 	if them.size():
 		said.append("%s asked" % net._and(them.map(func(x): return str(x.name))) + (", %s" % _said(int(got.total), h) if int(got.total) > 0 else ""))
 	for x in on:
-		var cov := int(load("res://ui/target_pick.gd").cover_of(tree, str(r.id), str(x.id)).get("n", 0)) if str(h.ab) == "dex" else 0
+		var cov := int(load("res://ui/target_pick.gd").cover_of(tree, str(r.id), str(x.id)).get("n", 0)) if str(h.ab) == "dex" and r.get("zone", false) != true else 0  # (zone: a Web or the like that lies there: no cover from its caster; Duet's list, 2026-12-31, #6)
 		if str(x.dev) != "":
 			var c := {"from": str(h.from), "from_id": str(r.id), "art": str(tk.get("art", "")), "what": str(h.name), "ab": str(h.ab), "dc": int(h.dc), "dmg": int(got.total), "type": str(h.type) if int(got.total) > 0 else "",
 				"parts": got.parts, "half": h.half == true, "cover": cov, "hide_dc": load("res://ui/save_call.gd").hides_dc()}

@@ -72,8 +72,8 @@ static func reach(net, o: Dictionary, feet: int) -> int:
 		if not sh.is_empty():
 			var TP = load("res://ui/target_pick.gd")
 			for a in load("res://core/engine.gd").compute(sh).get("attacks", []):
-				if str(a.get("kind", "")) != "spell" and TP.attack_reach(a) <= 10:
-					ft = maxi(ft, TP.attack_reach(a))  # a bow's 80 ft. isn't a reach
+				if str(a.get("kind", "")) != "spell":
+					ft = maxi(ft, TP.arm(a))  # a bow's 80 ft. isn't a reach
 	return maxi(1, ft / maxi(1, feet))
 
 # Another's steed (Find Steed) that nobody rides: a creature with a reaction of its own. A ridden one stands on its rider's

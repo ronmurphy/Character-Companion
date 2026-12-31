@@ -2439,7 +2439,7 @@ static func _no_cover(a: Dictionary) -> bool:
 static func save_cover(mv, tk: Dictionary, state: Dictionary, send: Dictionary, to_id: String) -> Dictionary:
 	if not str(send.get("dc_ab", "")).to_lower().begins_with("dex") or not mv.is_inside_tree():
 		return {"n": 0, "auto": {}, "dm": false}
-	var auto: Dictionary = TargetPick.cover_of(mv.get_tree(), str(tk.get("id", "")), to_id) if send.get("from_it", false) else {}
+	var auto: Dictionary = TargetPick.cover_of(mv.get_tree(), str(tk.get("id", "")), to_id, null, true) if send.get("from_it", false) else {}
 	var dm := _cover_dm(mv, tk, state) if to_id == str(tk.get("target", "")) else -1
 	return {"n": dm if dm >= 0 else int(auto.get("n", 0)), "auto": auto, "dm": dm >= 0}
 
@@ -2538,6 +2538,8 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 			"kind": str(send.get("kind", "")), "spell_hit": send.get("spell_hit", false) == true, "sees": sees_true(mv, tk), "cover": int(send.get("cover", 0)), "nat20": send.get("nat20", false) == true}.merged(seen_from(mv, tk, to_id)).merged({"no_attack": true} if send.get("no_attack", false) else {})  # for its reactions (core/reactions.gd for_hit)
 		if send.get("dc", false) and not send.has("roll"):
 			h["is_save"] = true  # the DM's own Failed or Saved: no Shield offered (core/reactions.gd for_hit)
+			if int(send.get("rec", {}).get("least", 0)) > 0:  # 2014's Harm: "can't reduce the target's hit points below 1"
+				h["rider"] = {"least": int(send.rec.least)}
 		_lowers(h, send, d.get("fail", false) == true)
 		var asks := _asks(mv, send, to_dev) or _asks(mv, _also(send), to_dev)
 		if int(d.dmg) > 0 or not asks:  # (a weakened wolf's bite of 0 knocks down all the same: a line, and its Undo)
@@ -2902,7 +2904,7 @@ static func _put_on(net, tk: Dictionary, p: Dictionary, to_id: String, hit_id: S
 	var again: bool = p.get("grab", false) == true and _holds_it(net, tk, Fight.entry(net.fight, to_id))
 	if str(p.get("mark", "")) != "":  # Guiding Bolt's: the next attack roll on them, anyone's
 		net.fight_op({"op": "mastery", "id": to_id, "p": str(p.mark), "by": str(tk.get("id", "")), "name": str(tk.get("name", "?")), "uid": hit_id, "on": true, "till": str(p.get("till", "")), "spell": "", "dev": ""})
-	for c in p.get("conds", []):
+	for c in p.get("conds", []) + p.get("marks", []):  # (marks: Vicious Mockery's, Faerie Fire's)
 		var op := {"op": "cond", "id": to_id, "n": str(c), "on": true, "uid": hit_id, "who": str(tk.get("id", ""))}
 		if again:
 			op["quiet"] = true
@@ -2995,7 +2997,7 @@ static func _goes_row(mv, state: Dictionary, net, to_name: String) -> Control:
 
 # Whether a failure does more than its damage (a dragon's Wing Attack: Prone).
 static func goes_too(rec: Dictionary) -> bool:
-	return (rec.get("conds", []) as Array).size() > 0 or str(rec.get("move", "")) != "" or str(rec.get("say", "")) != "" or int(rec.get("tire", 0)) > 0
+	return ["conds", "marks", "harm", "drain"].any(func(k): return rec.has(k) and rec[k].size() > 0) or str(rec.get("move", "")) != "" or str(rec.get("say", "")) != "" or int(rec.get("tire", 0)) > 0
 
 # "Ask Eri to roll": their phone asks for the save, the damage rolled here follows it (core/table_net.gd
 # call_save). Kept in state.asked, so the card shows each answer and asks the others too.
@@ -3223,7 +3225,7 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 		sh = net.sheet_for(dev)
 		if not sh.is_empty():
 			for n in Play.conditions(sh):
-				if not n in tc:
+				if not n in tc and not (n == "Invisible" and Fight.lit(Fight.entry(net.fight, aim) if net.in_fight() else {})):
 					tc.append(n)
 			if int(Rules.compute(sh).hitPoints.current) <= 0 and not "Unconscious" in tc:
 				tc.append("Unconscious")  # down at 0 HP

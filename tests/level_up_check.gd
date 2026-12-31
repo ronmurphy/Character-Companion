@@ -300,6 +300,22 @@ func _ui() -> void:
 	res = _win().find_child("HpResult", true, false)
 	ok("…the 7 it showed, plus CON", res != null and str(res.text).begins_with("Your d10 showed 7: 9 more hit points"), res.text if res else null)
 	sf.queue_free()
+	# CON picked at this same level counts in the line (Duet's list, 2026-12-31, M9): 15 → 17, 6 + 3 and one more for each
+	# of the 3 levels before.
+	var fc := fighter()
+	var sc = await _sheet_for(fc)
+	LevelUpUI.open_level(sc, 0)
+	await _frames()
+	for n in ["HpAvg", "Up_con", "Up_con"]:
+		_tap(_win().find_child(n, true, false))
+		await _frames()
+	res = _win().find_child("HpResult", true, false)
+	var had := int(Rules.compute(fc).hitPoints.max)
+	ok("+2 CON picked: the line says 12 more hit points", res != null and str(res.text) == "The average, 6: 12 more hit points, %d → %d" % [had, had + 12], res.text if res else null)
+	_tap(_win().find_child("LevelUpDo", true, false))
+	await _frames()
+	ok("…and that's what the level gives", int(Rules.compute(fc).hitPoints.max) == had + 12, Rules.compute(fc).hitPoints.max)
+	sc.queue_free()
 	# Gauntlets of Ogre Power show STR 19: a level raises the fighter's own 16 (SRD section 1, 2026-12-24:
 	# the window went by the 19, so only one more could be picked).
 	var g := fighter()

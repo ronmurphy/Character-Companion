@@ -9,7 +9,7 @@ const OppCard := preload("res://ui/opp_card.gd")
 const LevelUp := preload("res://core/level_up.gd")
 const LevelWin := preload("res://ui/level_up.gd")
 const Build := preload("res://core/build_plan.gd")
-const DUET := 155
+const DUET := 156
 
 func _run() -> void:
 	out = OS.get_cmdline_user_args()[0] if OS.get_cmdline_user_args().size() else "/tmp"
@@ -523,6 +523,8 @@ func _endless() -> void:
 	root.add_child(q)
 	q.hero = ch
 	ok("…on the maker's page", "Rage, unlimited" in q._special(), q._special())
+	q.hero = Maker.make({"year": "2014", "species": "Human", "class": "Paladin", "level": 20})
+	ok("…a paladin 20's Lay on Hands is 100 points, not unlimited (Duet's list, 2026-12-31, #23)", "Lay on Hands, 100 points a day" in q._special(), q._special())
 	q.free()
 	var sh := _sheet_for(ch)
 	await _frames(4)

@@ -251,6 +251,8 @@ CMD[dec30_rules]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/dec30_rules_check.gd 
 CMD[lasting]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/lasting_check.gd -- \$D"
 CMD[resave]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/resave_check.gd -- \$D"
 CMD[duet30_fight]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/duet30_fight_check.gd -- \$D"
+CMD[duet31_fight]="CC_TABLE_PORTS=-27440 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/duet31_fight_check.gd -- \$D"
+CMD[duet31_sheet]="CC_TABLE_PORTS=-27480 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/duet31_sheet_check.gd -- \$D"
 CMD[resave_three]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/resave_three_check.gd -- \$D"
 CMD[save_spell]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/save_spell_check.gd -- \$D"
 CMD[drift]="CC_TABLE_PORTS=-18890 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/drift_check.gd -- \$D"  # copies of one job that had drifted apart

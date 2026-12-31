@@ -404,7 +404,7 @@ func _small() -> void:
 		c.maps[0]["light"] = "dark"
 		sh.answers = {"Daylight": "spot"}
 		await cast(sh, "Daylight")
-		ok("…a dark one, at a spot with nothing to put it on: the DM's", sh.asked.size() == 1 and not c.maps[0].tokens[0].has("light") and sh.said.contains("s to light"), sh.said)
+		ok("…a dark one, at a spot with nothing to put it on: the DM's", sh.asked.size() == (1 if y == "2014" else 0) and not c.maps[0].tokens[0].has("light") and sh.said.contains("s to light"), sh.said)
 		var had := int(c.spellSlots.standard[2].used)
 		sh.goes = {"cancel": true}
 		await cast(sh, "Daylight")
@@ -419,7 +419,11 @@ func _small() -> void:
 		sh.goes = {}
 		sh.answers = {"Daylight": "me"}
 		await cast(sh, "Daylight")
-		ok("…on something you hold: your token's light, 60 ft and 60 more, and in the Light button's list", Walls.token_light(c.maps[0].tokens[0]) == "daylight" and Walls.LIGHTS.daylight == [60, 120] and Walls.gear_lights(c).any(func(g): return g.k == "daylight"), c.maps[0].tokens[0])
+# (2024: "an object that isn't being worn or carried".)
+		if y == "2024":
+			ok("…2024's never on something you hold", sh.asked.is_empty() and Walls.token_light(c.maps[0].tokens[0]) != "daylight", c.maps[0].tokens[0])
+		else:
+			ok("…on something you hold: your token's light, 60 ft and 60 more, and in the Light button's list", Walls.token_light(c.maps[0].tokens[0]) == "daylight" and Walls.LIGHTS.daylight == [60, 120] and Walls.gear_lights(c).any(func(g): return g.k == "daylight"), c.maps[0].tokens[0])
 		# Blink: on the Status card, a roll as your turn ends, back as the next starts.
 		await cast(sh, "Blink")
 		ok("%s Blink is on you" % y, on_me(c) == ["Blink"] and sh.asked.is_empty() and sh.aims.is_empty(), [on_me(c), sh.aims])
