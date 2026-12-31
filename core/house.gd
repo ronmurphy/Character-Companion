@@ -20,6 +20,8 @@ const RULES := [
 	{"k": "materials", "name": "Spell materials", "srd": "What has a cost, like Revivify's 300 gp diamond, must be in the caster's Gear, and is used up if the spell says so. A Component Pouch or a focus does for the rest",
 		"ways": [["off", "Not needed", "Nobody needs anything to cast a spell"],
 			["costly", "Costly ones only", "Only what has a cost, like Revivify's 300 gp diamond, must be in the caster's Gear. Nobody needs a pouch or a focus"]]},
+	{"k": "attune", "name": "Worn counts as attuned", "srd": "A magic item that needs attunement does nothing until its owner attunes to it: a short rest each, three items at most",
+		"ways": [["on", "On", "What a player wears or holds is attuned by itself, with no limit of three. It ends when they take it off"]]},
 	{"k": "max_hp", "name": "Max hit points at level-up", "srd": "A new level's hit points are rolled, or the average",
 		"ways": [["on", "On", "Players may take the most their hit die can give, instead of a roll or the average"]]},
 	{"k": "hurt", "name": "How hurt they look", "srd": "Only the DM knows how hurt an enemy is",

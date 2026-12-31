@@ -12482,7 +12482,7 @@ func _page_gear(page: VBoxContainer) -> void:
 	var needs := U.ag(ch, "items").filter(func(i): return U.truthy(i.get("requiresAttunement")) or U.truthy(i.get("attuned")))
 	if needs.size():
 		var n := Play.attuned_count(ch)
-		top.add_child(K.P(t.chip, K.HB(6, [K.center_v(K.L("Attuned", t.fb, 12, t.text2)),
+		top.add_child(K.P(t.chip, K.L("Worn counts as attuned", t.fb, 12, t.text2), [10, 6, 10, 6]) if Play.worn_rule(ch) else K.P(t.chip, K.HB(6, [K.center_v(K.L("Attuned", t.fb, 12, t.text2)),
 			K.center_v(K.pips(Play.attune_max(ch), n, t.accent, Color(t.accent, 0.7), 5.0, "diamond")),
 			K.center_v(K.L("%d/%d" % [n, Play.attune_max(ch)], t.fn, 12, t.text2))]), [10, 6, 10, 6]))
 	top.add_child(K.expand(K.gap(0)))
@@ -13423,7 +13423,9 @@ func _item_build(v: VBoxContainer) -> void:
 		if why != "" and why != said_why:  # not worn: once, not under each of a helm's spells
 			v.add_child(K.L(why, t.fb, 12, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 		said_why = why if o.get("off", false) else ""
-	if U.truthy(it.get("requiresAttunement")) or U.truthy(it.get("attuned")):
+	if it.get("byWear", false) == true or (not U.truthy(it.get("attuned")) and Play.wear_attunes(ch, it)):
+		v.add_child(K.L("Attuned while you wear or hold it: your table's rule." if U.truthy(it.get("attuned")) else "Not attuned: wear it or hold it, and it is (your table's rule).", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	elif U.truthy(it.get("requiresAttunement")) or U.truthy(it.get("attuned")):
 		var att := U.truthy(it.get("attuned"))
 		var by := Attune.who(ch, it)
 		var not_me := "" if att else Attune.why_not(ch, it)

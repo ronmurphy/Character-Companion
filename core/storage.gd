@@ -59,6 +59,7 @@ func get_character(id: String):
 func save(ch: Dictionary) -> Error:
 	if ch.get("tester", false) == true:
 		return OK  # a play test's character (core/play_test.gd): never among the player's own
+	load("res://core/play.gd").worn_sync(ch)  # the table's "Worn counts as attuned"
 	var path := path_for(ch.id)
 	var old = load_file(path)
 	if old != null and not ch.has("display") and old.has("display"):

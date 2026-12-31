@@ -1,7 +1,7 @@
 # Renders the Gear tab and its pop-ups for a D&D Beyond character with sample items added
 # (a Bag of Holding, a wand with charges, armour, weapons, things in the bag), 2x, Obsidian.
 # Needs a window: godot --path app -s res://tests/render_gear.gd -- <D&D Beyond JSON> <out dir> <spec>...
-# spec: page | page-folded | grid | simple | sunblade | coins | add | add-typed | item | item-attune | heavy | potion | wand-used | sheet | who
+# spec: page | page-folded | grid | simple | sunblade | coins | add | add-typed | item | item-attune | heavy | potion | wand-used | sheet | who | worn | worn-item
 # CC_W=360 for a narrower phone (412 wide unless said).
 # (While the screen is locked, run it through ~/.config/plasmallm/tools/godot-offscreen.sh.)
 extends SceneTree
@@ -65,6 +65,10 @@ func _run() -> void:
 				Play.add_item(ch, sb)
 		if spec == "page-folded":
 			ch.display["gearFolded"] = {"carried": true}
+		if spec in ["worn", "worn-item"]:  # the house rule "Worn counts as attuned" (2026-12-31)
+			for n in ["Ring of Protection", "Amulet of Health", "Gauntlets of Ogre Power"]:
+				Play.add_item(ch, _srd(n).merged({"equipped": true}, true))
+			Play.set_worn_rule(ch, true)
 		var vp := SubViewport.new()
 		vp.size = Vector2i(int(float(OS.get_environment("CC_W") if OS.get_environment("CC_W") != "" else "412") * K.S), int(915 * K.S))
 		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -91,6 +95,8 @@ func _run() -> void:
 				if spec == "wand-used":
 					sh._item_spend = 2
 					sh._use_item(false)
+			"worn-item":
+				sh._item_pop(str(ch.items.filter(func(x): return x.name == "Amulet of Health")[0].id))
 			"item", "item-attune":
 				for it in ch.items:
 					if it.name == ("Wand of Magic Missiles" if spec == "item" else "Pearl of Power"):

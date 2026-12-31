@@ -4000,6 +4000,9 @@ func _item_ready(id: String) -> void:
 	var fam := ItemPlay.switch_fam(str(it.get("name", "")))
 	var carried: bool = fam != "" and bool(ItemPlay.switch_entry(fam, ItemPlay.year_of(ch)).get("carried", false))
 	var hand: bool = not bool(it.get("equipped", false)) and not carried
+	if att and not bool(it.get("equipped", false)) and Play.wear_attunes(ch, it):  # the table's rule: worn is attuned
+		att = false
+		hand = true
 	var what := "Attune and equip" if att and hand else ("Attune" if att else "Equip")
 	var line := "Attuning to a magic item takes a short rest with it; the DM may let it count now." if att else ("Put it on to use it." if ItemSpells.unworn(it) else "Take it in hand to use it.")
 	var not_me: String = load("res://core/attune.gd").why_not(ch, it) if att else ""

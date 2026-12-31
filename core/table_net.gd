@@ -937,12 +937,13 @@ func _heal_fix_in(id: String) -> void:
 # dark: who sees whom in the map's light counts in attacks (core/sight.gd), or it's the DM's to say.
 # hurt: the History says Bloodied and Barely standing to everyone (core/hurt.gd; the user, 2026-12-24).
 # look: which way each guard looks, for sneaking past outside a fight (core/look.gd; the user, 2026-12-28).
+# attune: what's worn or in hand is attuned, with no limit of three (core/play.gd worn_rule; the user, 2026-12-30).
 # use: the House rules window's main switch (ui/house_rules.gd; the user, 2026-12-22: "use house rules is
 # the main slide toggle, if this is off, then the game runs by the srd rules always"). Off sets every
 # rule in HOUSE_SRD to the free rules' way, and house.kept holds the DM's own for when it's on again.
-const HOUSE_DEFAULT := {"use": "on", "potion": "bonus", "rules": "own", "ammo": "off", "init": "roll", "cover": "map", "dark": "map", "mon_init": "group", "max_hp": "on", "weight": "own", "materials": "off", "hurt": "on", "look": "off"}
-const HOUSE_CHOICES := {"use": ["on", "off"], "potion": ["bonus", "action", "srd"], "rules": ["own", "2014", "2024"], "ammo": ["off", "on"], "init": ["roll", "order"], "cover": ["map", "off"], "dark": ["map", "off"], "mon_init": ["group", "all", "each"], "max_hp": ["on", "off"], "weight": ["own", "off", "on"], "materials": ["off", "costly", "all"], "hurt": ["on", "off"], "look": ["off", "on"]}
-const HOUSE_SRD := {"potion": "srd", "ammo": "on", "init": "roll", "mon_init": "group", "max_hp": "off", "weight": "on", "materials": "all", "hurt": "off", "look": "off"}
+const HOUSE_DEFAULT := {"use": "on", "potion": "bonus", "rules": "own", "ammo": "off", "init": "roll", "cover": "map", "dark": "map", "mon_init": "group", "max_hp": "on", "weight": "own", "materials": "off", "hurt": "on", "look": "off", "attune": "off"}
+const HOUSE_CHOICES := {"use": ["on", "off"], "potion": ["bonus", "action", "srd"], "rules": ["own", "2014", "2024"], "ammo": ["off", "on"], "init": ["roll", "order"], "cover": ["map", "off"], "dark": ["map", "off"], "mon_init": ["group", "all", "each"], "max_hp": ["on", "off"], "weight": ["own", "off", "on"], "materials": ["off", "costly", "all"], "hurt": ["on", "off"], "look": ["off", "on"], "attune": ["off", "on"]}
+const HOUSE_SRD := {"potion": "srd", "ammo": "on", "init": "roll", "mon_init": "group", "max_hp": "off", "weight": "on", "materials": "all", "hurt": "off", "look": "off", "attune": "off"}
 var house := {}
 
 # The rules saved on this device: each DM's own ("house_of", by their device: the group takes turns, and
@@ -1024,6 +1025,7 @@ func _house_put(k: String, v: String) -> bool:
 # this device is at the table, every sheet on it plays that edition (core/edition.gd lock). "own",
 # or away from the table: each sheet its own. Said once when it changes, on a player's device.
 func _sync_edition() -> void:
+	_sync_attune()
 	if as_dev != "":
 		return  # the host's node keeps the rules for every sheet on this device
 	_sync_weight()
@@ -1044,6 +1046,23 @@ func _sync_edition() -> void:
 			say("rules", "This table plays %s rules: your sheet follows them while you're here (potions, Wild Shape, exhaustion, Inspiration)." % want, 7)
 		elif before != now:
 			say("rules", "Each sheet plays its own rules again: yours, %s." % now, 6)
+	if is_inside_tree():
+		get_tree().call_group("cc_sheets", "rebuild")
+
+# "Worn counts as attuned" is kept on the character itself (core/play.gd worn_rule), so away from a table the sheet
+# stays as it last was. A guest waits for the table's rules: they come with its players list.
+func _sync_attune() -> void:
+	if role == "" or (role == "guest" and house.is_empty()) or ch.is_empty() or is_dm_profile(ch):
+		return
+	var Play = load("res://core/play.gd")
+	var on := house_rule("attune") == "on"
+	if on == Play.worn_rule(ch):
+		return
+	var names: Array = Play.set_worn_rule(ch, on)
+	_saved()
+	if names.size():
+		var which := ", ".join(names.slice(0, 3)) + (" and %d more" % (names.size() - 3) if names.size() > 3 else "")
+		say("attune", ("At this table, what you wear or hold is attuned by itself. Now it's: %s." if on else "This table counts attunement again. Not attuned any more: %s (the Gear tab).") % which, 8)
 	if is_inside_tree():
 		get_tree().call_group("cc_sheets", "rebuild")
 

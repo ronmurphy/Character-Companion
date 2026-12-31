@@ -137,6 +137,9 @@ static func _merge_gear(old: Dictionary, out: Dictionary) -> void:
 			for f in ["gems", "cursed", "doses", "flies", "burnt", "read"]:
 				if old_items[id].has(f):
 					it[f] = old_items[id][f]
+			for f in ["byWear", "lifted"]:  # "Worn counts as attuned" (core/play.gd worn_sync), unless it's attuned on D&D Beyond itself
+				if old_items[id].has(f) and not U.truthy(now.get("attuned")):
+					it[f] = old_items[id][f]
 			if U.truthy(old_items[id].get("read")):
 				for f in ["name", "magic", "rarity", "description"]:
 					it[f] = old_items[id].get(f)

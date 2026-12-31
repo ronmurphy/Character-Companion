@@ -2216,6 +2216,7 @@ static func set_equipped(ch: Dictionary, id: String, on: bool) -> Array:
 					and (str(o.armor.get("type", "")) == "shield") == sh:
 				o["equipped"] = false
 				off.append(str(o.get("name", "")))
+	worn_sync(ch)
 	return off
 
 # Demon Armor, both years: "Once you don this cursed armor, you can't doff it" until its curse is lifted. The name of
@@ -2243,12 +2244,16 @@ static func set_attuned(ch: Dictionary, id: String, on: bool) -> bool:
 		return false
 	if on and not U.truthy(it.get("attuned")) and copy_attuned(ch, id):
 		return false
-	if on and not U.truthy(it.get("attuned")) and attuned_count(ch) >= attune_max(ch):
+	var worn: bool = worn_rule(ch) and U.truthy(it.get("equipped"))
+	if on and not worn and not U.truthy(it.get("attuned")) and U.ag(ch, "items").filter(func(i): return U.truthy(i.get("attuned")) and i.get("byWear", false) != true).size() >= attune_max(ch):
 		return false
 	var was: bool = U.truthy(it.get("attuned"))
 	if was and not on and ItemRules.curses(it):
 		return false
 	it["attuned"] = on
+	it.erase("byWear")
+	if on and worn and not was and not ItemRules.curses(it):
+		it["byWear"] = true  # (over the three, on the DM's word: it ends as the rule's own do)
 	if on and ItemRules.curses(it):
 		it["cursed"] = true  # it stays when the armor's off or the attunement ends (lift_curse)
 	return true
@@ -2259,6 +2264,50 @@ static func lift_curse(ch: Dictionary, id: String) -> void:
 	if it is Dictionary:
 		it.erase("cursed")
 		it["attuned"] = false
+		if worn_rule(ch) and U.truthy(it.get("equipped")):
+			it["lifted"] = true  # still on: it doesn't take hold again until it's been off
+
+# The table's "Worn counts as attuned" (a house rule; the user, 2026-12-30: "wearing it means it's attuned, or having
+# it equipped"; core/table_net.gd _sync_attune): what needs attunement is attuned while it's worn or in hand, with no
+# limit of three. Kept on the character, so the sheet stays as it was away from the table. The item is really attuned,
+# marked byWear, so everything that asks for attunement goes by it, on a device with an older app too.
+static func worn_rule(ch: Dictionary) -> bool:
+	return U.dg(ch, "state").get("wornAttunes", false) == true
+
+# Does wearing this item attune it here? Not one the rules keep for another class (a tap on Attune, on the DM's word),
+# a second copy of one attuned already, or one whose curse was lifted while it's still on.
+static func wear_attunes(ch: Dictionary, it: Dictionary) -> bool:
+	return worn_rule(ch) and U.truthy(it.get("requiresAttunement")) and it.get("lifted", false) != true and int(U.num(it.get("quantity", 1))) > 0 \
+			and not copy_attuned(ch, str(it.get("id", ""))) and load("res://core/attune.gd").why_not(ch, it) == ""
+
+# On or off for this character. The names of what became attuned with it, or stopped being.
+static func set_worn_rule(ch: Dictionary, on: bool) -> Array:
+	var had: Array = U.ag(ch, "items").filter(func(i): return i is Dictionary and U.truthy(i.get("attuned")))
+	if on:
+		_state(ch)["wornAttunes"] = true
+	else:
+		_state(ch).erase("wornAttunes")
+	worn_sync(ch)
+	return U.ag(ch, "items").filter(func(i): return i is Dictionary and U.truthy(i.get("attuned")) != had.any(func(h): return is_same(h, i))).map(func(i): return str(i.get("name", "")))
+
+# What's worn is attuned, and what came off isn't any more: after every change to the gear (set_equipped, and
+# core/storage.gd save for loot, a refresh, armor put on in a fight). Cursed once worn, it stays attuned (set_attuned).
+static func worn_sync(ch: Dictionary) -> void:
+	var on := worn_rule(ch)
+	var items: Array = U.ag(ch, "items").filter(func(i): return i is Dictionary)
+	for it in items:
+		if not U.truthy(it.get("equipped")):
+			it.erase("lifted")
+		if it.get("byWear", false) == true and not (on and U.truthy(it.get("equipped")) and U.truthy(it.get("attuned"))):
+			it["attuned"] = false
+			it.erase("byWear")
+	for it in items if on else []:  # (once the others have ended: a second Ring of Protection takes over from the first)
+		if U.truthy(it.get("equipped")) and not U.truthy(it.get("attuned")) and wear_attunes(ch, it):
+			it["attuned"] = true
+			if ItemRules.curses(it):
+				it["cursed"] = true
+			else:
+				it["byWear"] = true
 
 static func set_charges_used(ch: Dictionary, id: String, used: int) -> void:
 	var it = item(ch, id)

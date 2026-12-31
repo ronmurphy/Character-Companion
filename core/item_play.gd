@@ -446,7 +446,7 @@ static func switch_waits(ch: Dictionary) -> Array:
 			continue
 		var why := ""
 		if U.truthy(it.get("requiresAttunement")) and not U.truthy(it.get("attuned")):
-			why = "attune"
+			why = "equip" if not U.truthy(it.get("equipped")) and load("res://core/play.gd").wear_attunes(ch, it) else "attune"
 		elif not U.truthy(it.get("equipped")) and not e.get("carried", false):
 			why = "equip"
 		if why != "":
