@@ -74,6 +74,7 @@ signal pointed(file: String, sq: Vector2i, who: String)  # someone held a square
 const AIM_SHOW_MS := 5000
 var aim_show := ""
 var aim_show_until := 0  # ticks ms; 0 = until hidden
+var aims_all := false  # the DM's All targets, also while a player's own arrow shows for its 5 seconds
 
 var role := "":  # "" | "host" | "guest"
 	set(v):
@@ -1158,9 +1159,12 @@ static func switches_saved(dev: String, only_own := false) -> Dictionary:
 func _switch_keep(k: String, on: bool) -> void:
 	if role == "":
 		return
-	var mine := switches_saved(dm_device())
-	if mine.get(k) == on and switches_saved(dm_device(), true).size():
+	var mine := switches_saved(dm_device(), true)
+	if mine.get(k) == on:
 		return
+	if mine.is_empty():
+		# Their first flip here: the rest as the table has it now. It was the last DM's set, on or not (the review, 2026-12-31).
+		mine = {"turns": walk_on(), "speed": pace_on(), "aims": aims_all, "swap": swap_rounds}
 	mine[k] = on
 	var cf := ConfigFile.new()
 	cf.load(_cfg())
@@ -1174,12 +1178,13 @@ func _switch_keep(k: String, on: bool) -> void:
 
 # All targets: on, or off again (a player's own arrow for 5 seconds is neither).
 func _aims_keep(who: String) -> void:
-	if who == "all" or (who == "" and aims_now() == "all"):
+	if role != "" and (who == "all" or (who == "" and aims_now() == "all")):
 		_switch_keep("aims", who == "all")
+		aims_all = who == "all"
 
 # When a player's own arrow goes again, everyone's are back, where the DM has them on.
 func _aims_rest() -> String:
-	return "all" if role == "host" and switches_saved(dm_device()).get("aims", false) == true else ""
+	return "all" if role == "host" and aims_all else ""
 
 func set_swap(on: bool) -> void:
 	swap_rounds = on
@@ -1197,7 +1202,7 @@ func _switches_on(only_own := false) -> bool:
 	if s.has("speed") and s.speed != pace_on():
 		_walk_apply(dm_device(), "speed_on" if s.speed else "speed_off", "")
 		moved = true
-	if s.has("aims") and s.aims != (aims_now() == "all"):
+	if s.has("aims") and s.aims != aims_all:
 		_aims_out("all" if s.aims else "")
 		moved = true
 	if s.has("swap"):
@@ -1205,19 +1210,24 @@ func _switches_on(only_own := false) -> bool:
 	return moved
 
 # The DM at someone else's table, as they become its DM: theirs go with them (the host may never have had them).
+# The whole set in one message, for the host to compare: its older copy of them comes on one switch at a time, and
+# what this device compared by itself was the table partway (the review, 2026-12-31).
 func _switches_to_table() -> void:
 	var s := switches_saved(my_id(), true)
 	if s.has("swap"):
 		swap_rounds = s.swap
-	var ops := []
-	if s.has("turns") and s.turns != walk_on():
-		ops.append({"t": "walk", "op": "on" if s.turns else "off", "dev": ""})
-	if s.has("speed") and s.speed != pace_on():
-		ops.append({"t": "walk", "op": "speed_on" if s.speed else "speed_off", "dev": ""})
-	if s.has("aims") and s.aims != (aims_now() == "all"):
-		ops.append({"t": "show_aim", "who": "all" if s.aims else ""})
-	for m in ops:
-		_queue(_out, m)
+	s.erase("swap")  # (each device's own)
+	if s.size():
+		_queue(_out, {"t": "switches", "s": s})
+
+# The host: the DM's own set, from their device. Kept here too, and on.
+func _switches_in(s) -> void:
+	if not (s is Dictionary):
+		return
+	for k in ["turns", "speed", "aims"]:
+		if s.get(k) is bool:
+			_switch_keep(k, s[k])
+	_switches_on(true)
 
 # Turns on before anyone was there (kept from last time): the first one to come has the move, and keeps it as the
 # others join. One who's the DM now, or a test player gone with the test, passes it on for good: left as theirs, it
@@ -10283,8 +10293,8 @@ func let_in(id: int, yes: bool, as_dm := false) -> void:
 		pics[str(p.device)] = str(p.pic)
 	_send_pics()
 	_send_tokens()  # their token comes onto the others' maps
-	if aims_now() != "":
-		_send_to(p, {"t": "show_aim", "who": aim_show, "ms": maxi(0, aim_show_until - Time.get_ticks_msec()) if aim_show_until > 0 else 0})
+	# With nothing shown too: a phone that dropped off while All targets was on still had it (the review, 2026-12-31).
+	_send_to(p, {"t": "show_aim", "who": aims_now(), "ms": maxi(0, aim_show_until - Time.get_ticks_msec()) if aim_show_until > 0 else 0})
 	if combat_log.size():
 		_send_to(p, {"t": "log_all", "list": combat_log})
 	if in_fight():
@@ -10906,6 +10916,9 @@ func _host_message(id: int, m: Dictionary) -> void:
 		"freeze":
 			if p.state == "in" and str(p.device) == dm_device():
 				_set_frozen(m.get("on", false) == true)
+		"switches":
+			if p.state == "in" and str(p.device) == dm_device():
+				_switches_in(m.get("s"))
 		"walk":
 			if p.state == "in":
 				var wop := str(m.get("op", ""))
@@ -11591,6 +11604,8 @@ func _aims_out(who: String) -> void:
 
 func _set_aim_show(who: String, ms := AIM_SHOW_MS) -> void:
 	aim_show = who
+	if who == "all" or who == "":
+		aims_all = who == "all"
 	aim_show_until = 0 if who == "all" or who == "" else Time.get_ticks_msec() + ms
 	aims_shown.emit()
 	if role == "host" and aim_show_until > 0:
@@ -12558,6 +12573,7 @@ func stop() -> void:
 	_dm = ""
 	aim_show = ""
 	aim_show_until = 0
+	aims_all = false
 	sheets = {}
 	_sheet_sent = {}
 	held = []

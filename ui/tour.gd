@@ -38,7 +38,7 @@ const PARTS := {
 		["together", "Game night: when your DM opens a table on this Wi-Fi, it comes up here by itself, and you tap Join. Then the DM's map is here, with your token on it.", false, ""],
 		["tabs", "Your spells, skills, features, gear and notes. New spells: Add a spell, under your spells.", false, "next"],
 		["ask", "Ask: a rules question, answered from the free rules.", false, ""],
-		["", "In a fight, your turn comes up at the bottom of the screen: tap what you do, or tap an enemy on the map, then Attack it ›. End turn when you're done. Your potions and magic items are in Bonus and in Action › Use an object.", true, ""]],
+		["", "In a fight, your turn comes up at the bottom of the screen: tap what you do, and End turn when you're done. With the phone or tablet on its side, you can tap an enemy on the map too, then Attack it ›. Your potions and magic items are in Bonus and in Action › Use an object.", true, ""]],
 	# The table's map, the first time a player sees it at a table (out of a fight): the upright
 	# phone's (ui/table_map.gd) or the map on its side (ui/map_view.gd); a step whose control isn't
 	# there is left out.

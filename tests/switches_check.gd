@@ -8,7 +8,7 @@ const TableNet := preload("res://core/table_net.gd")
 const FightChips := preload("res://ui/fight_chips.gd")
 const MapView := preload("res://ui/map_view.gd")
 const Themes := preload("res://ui/themes.gd")
-const ALL_HERE := 39
+const ALL_HERE := 49
 
 var failed := 0
 var ran := 0
@@ -127,6 +127,24 @@ func _run() -> void:
 	ok("back to the first DM: as that one had them", _now() == [false, true, false, false] and str(net.alert.text).ends_with("is the DM now, with their own switches."), [_now(), net.alert.text])
 	net.make_dm("devD")
 	ok("…and to the other: as they had them", _now() == [true, false, true, false], _now())
+	# Flipped at another table since: their device tells its whole set as they become the DM, over the older one here.
+	net.make_dm(me)
+	net.make_dm("devD")
+	net._host_message(2, {"t": "switches", "s": {"turns": false, "speed": false, "aims": false}})
+	ok("a player's set is no one's", _now() == [true, false, true, false], _now())
+	net._host_message(1, {"t": "switches", "s": {"turns": true, "speed": true, "aims": false, "swap": true}})
+	ok("the DM's own set, from their device: all of it, over the host's older copy", _now() == [true, true, false, false], _now())
+	ok("…and kept here", TableNet.switches_saved("devD", true) == {"turns": true, "speed": true, "aims": false, "swap": false}, TableNet.switches_saved("devD", true))
+	net._host_message(1, {"t": "switches", "s": {"speed": 0, "walls": true}})
+	net._host_message(1, {"t": "switches", "s": 3})
+	ok("…only what is a switch", _now() == [true, true, false, false], _now())
+	net._host_message(1, {"t": "walk", "op": "speed_off"})
+	# All targets off while a phone was away: it hears so as it's back.
+	net.peers[3] = _peer("devA", "Ann")
+	net.peers[3].state = "waiting"
+	net.let_in(3, true)
+	ok("a phone back at the table hears that no arrows show", _sent(net.peers[3].out).filter(func(m): return m.t == "show_aim").map(func(m): return m.who) == [""], _sent(net.peers[3].out).map(func(m): return m.t))
+	net.peers.erase(3)
 	net._host_message(1, {"t": "walk", "op": "off"})
 	net._walk_apply("devD", "on", "")  # (a change that wasn't their flip)
 	net.make_dm("devD")
@@ -145,6 +163,33 @@ func _run() -> void:
 	net._fight_back_in({"at": 1, "fight": f.duplicate(true), "held": [], "walk": {"on": true, "cur": "devD", "n": 5}, "pace": {}, "swap": true, "log": []}, false)
 	ok("a DM new here picks up a fight: its own Turns and Speed", TableNet.switches_saved("devE", true).is_empty() and net.walk_on() and not net.pace_on(), _now())
 	net.fight = {}
+	# …and one whose switches were as the table's when they came: theirs, not the fight's.
+	net.make_dm(me)
+	net.peers[4] = _peer("devQ", "A fourth DM")
+	net.make_dm("devQ")
+	var at_table: Array = _now().slice(0, 2)
+	net._host_message(4, {"t": "switches", "s": {"turns": false, "speed": true}})
+	ok("(theirs, as the table has them)", at_table == [false, true] and _now().slice(0, 2) == at_table, [at_table, _now()])
+	net._fight_back_in({"at": 1, "fight": f.duplicate(true), "held": [], "walk": {"on": true, "cur": "devD", "n": 5}, "pace": {}, "swap": true, "log": []}, false)
+	ok("a DM who told theirs picks up a fight: theirs", _now().slice(0, 2) == [false, true], _now())
+	net.fight = {}
+	net.peers.erase(4)
+	# Another DM's were flipped last here, and the table opens with the host's own, all off. A third DM starts from the
+	# table, not from the last one's set.
+	net.make_dm("devD")
+	net._host_message(1, {"t": "show_aim", "who": "all"})
+	net._host_message(1, {"t": "walk", "op": "off"})
+	net._host_message(1, {"t": "walk", "op": "on"})
+	net.make_dm(me)
+	ok("(the host's own: no arrows, no Turns)", _now().slice(0, 3) == [false, true, false], _now())
+	net.peers[4] = _peer("devT", "A third DM")
+	net.make_dm("devT")
+	net._set_aim_show("t1", 60)
+	await create_timer(0.2).timeout
+	ok("a third DM, nothing kept: a player's arrow goes, and everyone's don't come on", net.aims_now() == "", net.aims_now())
+	net._host_message(4, {"t": "walk", "op": "speed_off"})
+	ok("…their first flip is kept with the rest as the table has it", TableNet.switches_saved("devT", true) == {"turns": false, "speed": false, "aims": false, "swap": false}, TableNet.switches_saved("devT", true))
+	net.peers.erase(4)
 	# A player's device hosts with Turns kept on, and the DM is the first to join: the move is the host's, and stays.
 	net.make_dm(me)
 	net.walk_op("on")
@@ -188,15 +233,15 @@ func _run() -> void:
 	me = net.my_id()
 	var list := {"t": "players", "list": [{"name": "Bram", "id": "devB", "host": true}, {"name": "Gabe", "id": me, "dm": true}], "dm": me, "house": {}, "frozen": false}
 	net._guest_message(list)
-	ok("the DM at another's table, nothing kept: nothing sent", _sent(net._out).filter(func(m): return m.t in ["walk", "show_aim"]).is_empty(), _sent(net._out))
+	ok("the DM at another's table, nothing kept: nothing sent", _sent(net._out).filter(func(m): return m.t in ["walk", "show_aim", "switches"]).is_empty(), _sent(net._out))
 	net.walk_op("on")
 	net.walk_op("speed_on")
 	net.show_aims("all")
-	ok("their flips are kept on their own device", TableNet.switches_saved(me, true) == {"turns": true, "speed": true, "aims": true}, TableNet.switches_saved(me, true))
+	ok("their flips are kept on their own device", TableNet.switches_saved(me, true) == {"turns": true, "speed": true, "aims": true, "swap": true}, TableNet.switches_saved(me, true))
 	net._dm = ""
 	net._out = []
 	net._guest_message(list)
-	ok("the DM at a new table: theirs go with them", _sent(net._out).filter(func(m): return m.t in ["walk", "show_aim"]).map(func(m): return m.get("op", m.get("who"))) == ["on", "speed_on", "all"], _sent(net._out))
+	ok("the DM at a new table: theirs go with them", _sent(net._out).filter(func(m): return m.t in ["walk", "show_aim", "switches"]) == [{"t": "switches", "s": {"turns": true, "speed": true, "aims": true}}], _sent(net._out))
 	net._out = []
 	net._guest_message(list.merged({"walk": {"on": true, "cur": "devB", "n": 3}, "pace": {"on": true, "n": 4, "done": []}}))
 	ok("…once, not at every word from the host", _sent(net._out).is_empty(), _sent(net._out))
@@ -205,7 +250,7 @@ func _run() -> void:
 	net._dm = ""
 	net._out = []
 	net._guest_message(list.merged({"walk": {"on": true, "cur": "devB", "n": 3}, "pace": {"on": true, "n": 4, "done": []}}))
-	ok("All targets off goes with them too", _sent(net._out).filter(func(m): return m.t in ["walk", "show_aim"]) == [{"t": "show_aim", "who": ""}], [TableNet.switches_saved(me, true), _sent(net._out)])
+	ok("…the whole set, also what the table has the same so far", _sent(net._out).filter(func(m): return m.t in ["walk", "show_aim", "switches"]) == [{"t": "switches", "s": {"turns": true, "speed": true, "aims": false}}], [TableNet.switches_saved(me, true), _sent(net._out)])
 	net._dm = "devB"
 	net.walk_op("done")
 	net.walk_op("speed_off")
