@@ -1,7 +1,8 @@
 # The DM's hands on the furniture (core/things.gd; the user's pick, A and C together, 2026-12-27:
 # mockups/shots/app/furniture-tool-options.jpg):
 #   A: Tools › Furniture (ui/dm_strip.gd): pick a piece from its pictures, tap the map.
-#   C: hold a square (or right-click it), "Put here", the same pictures (ui/map_menu.gd).
+#   C: hold a square (or right-click it), Insert here, Pieces: the same pictures (ui/pieces_tab.gd; till 2026-12-31 they
+#      were in the menu itself, "Put here": 37 were too many).
 # One tapped has a ring, a knob and a card: Size − and +, Put out or Light, Turn, Copy, Remove. The ring's piece is dragged to move it,
 # the knob to turn it (tapped: a quarter). With the tool out any piece can be dragged; without it only the ringed one, so
 # a drag over a room full of furniture still moves the map. Undo: the tool strip's while it's out, else the note's.
@@ -484,29 +485,14 @@ static func cell(mv, k: String, fn: Callable, named := false, on := false) -> Co
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	pic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	pic.custom_minimum_size = Vector2(36, 36) * K.S
+	pic.custom_minimum_size = Vector2(52, 52) * K.S if named else Vector2(36, 36) * K.S
 	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var body: Control = pic
 	if named:
-		body = K.VB(1, [pic, K.L(Things.ALL[k].name, t.fb, 10, t.text, HORIZONTAL_ALIGNMENT_CENTER)])
+		body = K.VB(1, [pic, K.L(Things.ALL[k].name, t.fb, 12, t.text, HORIZONTAL_ALIGNMENT_CENTER)])
 		body.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var p := K.P({"fill": Color(t.accent, 0.2) if on else Color(t.text, 0.05), "radius": 8, "border": t.accent if on else Color(t.text, 0.12), "bw": 2.0 if on else 1.0}, body, [2, 3, 2, 3] if named else [4, 4, 4, 4])
+	var p := K.P({"fill": Color(t.accent, 0.2) if on else Color(t.text, 0.05), "radius": 8, "border": t.accent if on else Color(t.text, 0.12), "bw": 2.0 if on else 1.0}, body, [2, 4, 2, 5] if named else [4, 4, 4, 4])
 	p.name = "Piece_" + k
 	p.tooltip_text = Things.ALL[k].name
 	K.on_tap(p, fn.bind(k))
 	return p
-
-# C: "Put here", in the square's own menu.
-static func put_here(mv, sq: Vector2) -> Control:
-	var gr := GridContainer.new()
-	gr.columns = 5
-	gr.add_theme_constant_override("h_separation", int(4 * K.S))
-	gr.add_theme_constant_override("v_separation", int(4 * K.S))
-	for g in Things.GROUPS:
-		for k in g[1]:
-			gr.add_child(K.expand(cell(mv, k, func(kind: String):
-				mv._close_pop()
-				put(mv, kind, sq, true), true)))
-	var box := K.VB(5, [K.L("Put here", mv.t.fh, 14, mv.t.accent), gr])
-	box.name = "PutHere"
-	return K.P({"fill": Color(0, 0, 0, 0)}, box, [4, 5, 4, 2])

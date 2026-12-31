@@ -291,7 +291,7 @@ using it. Reliability matters more than new features: a bad night can lose the t
   files need `mipmaps/generate=true`). A build that doesn't know a piece drops it (`clean`), and a host's list goes to
   everyone, so new pieces need the new build on every device. A fire that burns is a light in `MapShade.light_list`, not in `Walls.lights_of`. Anything new that
   lies on the 2D map must also be drawn in `MapShade.under`, or a player with darkvision never sees it.
-  The DM's hands on it are `ui/map_furnish.gd`: Tools › Furniture, or hold a square, "Put here"; the tapped piece has a
+  The DM's hands on it are `ui/map_furnish.gd`: Tools › Furniture, or hold a square, Insert here, Pieces (`ui/pieces_tab.gd`); the tapped piece has a
   ring, a knob to turn it and a card. In 3D, two or more with the same art in a block are one MultiMesh (a wood), and a tall piece in
   front of a token this screen shows is drawn as a net, so never thin one for a token the player can't see.
   Many at once (Paint, Fill an area, Clear, several kinds ticked): `ui/map_many.gd`, on the strip; where they land is

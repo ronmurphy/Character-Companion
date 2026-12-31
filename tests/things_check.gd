@@ -12,7 +12,7 @@ const Net := preload("res://core/table_net.gd")
 const MP := preload("res://core/map_photo.gd")
 const K := preload("res://ui/kit.gd")
 const Furnish := preload("res://ui/map_furnish.gd")
-const ALL := 215
+const ALL := 227
 
 var ran := 0
 var failed := 0
@@ -861,9 +861,33 @@ func _tool(mv, net) -> void:
 	Furnish.turns.clear()
 	Menu.open(mv, mv._sq_px(Vector2(6.4, 6.3)))
 	await frames(2)
-	ok("12. C: a square held has Put here, with every piece and its name", mv._pop_node.find_child("PutHere", true, false) != null and mv._pop_node.find_children("Piece_*", "", true, false).size() == Things.ALL.size())
+	ok("12. C: a square held has one row for all of it, Insert here", mv._pop_node.find_child("Menu_Inserthere", true, false) != null and mv._pop_node.find_child("Menu_Addatokenhere", true, false) == null and mv._pop_node.find_children("Piece_*", "", true, false).is_empty())
 	ok("12. …no row for a piece when none is there", mv._pop_node.find_child("Menu_Thing", true, false) == null)
-	_press(mv._pop_node.find_child("Piece_crate", true, false))
+	_press(mv._pop_node.find_child("Menu_Inserthere", true, false))
+	await frames(4)
+	var tabs: Array = mv._pop_node.find_child("PickerTabs", true, false).get_children().map(func(c): return str(c.name))
+	ok("12. …it opens the + Token window: Tokens, Encounters, Pieces", tabs == ["Tab_tokens", "Tab_encounters", "Tab_pieces"], tabs)
+	var bits: Control = mv._pop_node.find_child("PiecesTab", true, false)
+	ok("12. …the pieces only on their tab", bits != null and not bits.is_visible_in_tree())
+	_press(mv._pop_node.find_child("Tab_pieces", true, false))
+	await frames(4)
+	var shown := func() -> Array: return bits.find_children("Piece_*", "PanelContainer", true, false).filter(func(c): return c.is_visible_in_tree()).map(func(c): return str(c.name).trim_prefix("Piece_"))
+	ok("12. …every piece there, once, with its name", shown.call().size() == Things.ALL.size() and bits.find_children("*", "Label", true, false).any(func(l): return l.text == "Suit of armor"), shown.call().size())
+	ok("12. …and no monster, search or ••• of the tokens'", not mv._pop_node.find_child("KindChips", true, false).visible and not mv._pop_node.find_child("YearSwitch", true, false).is_visible_in_tree() and not mv._pop_node.find_child("PickerMore", true, false).visible)
+	_press(bits.find_child("Group_Winter", true, false))
+	await frames(2)
+	ok("12. …a group's chip leaves its own", shown.call() == ["snowman", "sled"], shown.call())
+	bits._find.text = "barr"
+	bits.fill()
+	await frames(2)
+	ok("12. …a search in the wrong group says so", shown.call().is_empty() and bits.find_child("NoPiece", true, false) != null, shown.call())
+	_press(bits.find_child("Group_All", true, false))
+	await frames(2)
+	ok("12. …and finds it in all of them", shown.call() == ["barrel"], shown.call())
+	bits._find.text = ""
+	bits.fill()
+	await frames(2)
+	_press(bits.find_child("Piece_crate", true, false))
 	await frames(2)
 	var crate: Dictionary = Things.of(rec).back()
 	ok("12. …the one tapped goes on that square, with its card", crate.k == "crate" and crate.at == [6.5, 6.5] and _card(mv) != null, crate)
@@ -885,8 +909,50 @@ func _tool(mv, net) -> void:
 	ok("12. a campfire held: put out from the menu, and lit again", said == ["Put out the campfire", false, "Light the campfire", true], said)
 	Menu.open(mv, mv._sq_px(Vector2(10, 5)))
 	await frames(2)
-	ok("12. …not on a door's own menu", mv._pop_node.find_child("PutHere", true, false) == null)
+	ok("12. …on a door's own menu too", mv._pop_node.find_child("Menu_Inserthere", true, false) != null)
 	mv._close_pop()
+	Furnish.close(mv)
+	# The bar's + Token: the same window, still on Pieces; the middle of the screen.
+	await mv._add_token()
+	await frames(4)
+	ok("12. + Token opens on the tab used last", bits.is_visible_in_tree() and mv._place_at == null)
+	var centre: Vector2 = mv.squares_at(mv.size / 2.0)
+	var n_was: int = Things.of(rec).size()
+	_press(bits.find_child("Piece_barrel", true, false))
+	await frames(2)
+	var brl: Dictionary = Things.of(rec).back()
+	ok("12. …a piece from there goes in the middle of the screen, with its card", Things.of(rec).size() == n_was + 1 and brl.k == "barrel" and Things.at_of(brl).distance_to(centre) < 1.5 and _card(mv) != null, [brl, centre])
+	Furnish.do_remove(mv, str(brl.id))
+	Furnish.close(mv)
+	# An encounter with no place yet, tapped from Insert here: it waits where the square was held.
+	var Prep = load("res://core/map_prep.gd")
+	var enc_was = rec.get("encounters")
+	var en: Dictionary = Prep.new_encounter(rec)
+	en.who = [{"key": "goblin", "ed": "2014", "n": 4}]
+	Prep.put_encounter(rec, en)
+	var held := Vector2i(6, 6)
+	await mv.add_token_at(held)
+	var pl = load("res://ui/enc_place.gd").start(mv, str(en.id))
+	await frames(2)
+	var cr: Vector2i = pl._cols_rows(rec)
+	ok("12. an encounter from Insert here waits round the square held", pl != null and Prep.squares(rec, pl.e, cr.x, cr.y).has(held) and Prep.squares(rec, pl.e, cr.x, cr.y).size() >= 4 and mv._place_at == null, pl.e)
+	pl._finish()
+	await frames(2)
+	pl = load("res://ui/enc_place.gd").start(mv, str(en.id))
+	ok("12. …only then: opened another way it has no place, as before", str(pl.e.room) == "" and (pl.e.box as Array).is_empty(), pl.e)
+	pl.e.box = [1, 1, 2, 2]
+	pl._save()
+	pl._finish()
+	await frames(2)
+	await mv.add_token_at(held)
+	pl = load("res://ui/enc_place.gd").start(mv, str(en.id))
+	ok("12. …and one that has a place keeps it", pl.e.box == [1, 1, 2, 2] and str(pl.e.room) == "", pl.e)
+	pl._finish()
+	await frames(2)
+	if enc_was == null:
+		rec.erase("encounters")
+	else:
+		rec["encounters"] = enc_was
 	Furnish.close(mv)
 
 	# A player: they only see it.
@@ -896,7 +962,7 @@ func _tool(mv, net) -> void:
 	ok("13. a player's tap on a piece does nothing", Furnish.of(mv) == null)
 	Menu.open(mv, mv._sq_px(Vector2(6.4, 5.3)))
 	await frames(2)
-	ok("13. …and their menu has no Put here", mv._pop_node.find_child("PutHere", true, false) == null and mv._pop_node.find_child("Menu_Thing", true, false) == null)
+	ok("13. …and their menu has no Insert here", mv._pop_node.find_child("Menu_Inserthere", true, false) == null and mv._pop_node.find_child("Menu_Thing", true, false) == null)
 	mv._close_pop()
 	mv.ch["kind"] = "dm"
 	net.role = "host"

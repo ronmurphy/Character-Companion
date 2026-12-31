@@ -52,7 +52,30 @@ static func start(map, id: String) -> Control:
 	p.e = en
 	map.add_child(p)
 	p._start()
+	# From Insert here (ui/map_menu.gd), one with no place yet: the square held is its place, to keep or to change.
+	if map._place_at != null:
+		if MapPrep.room_of(p.rec, en).is_empty() and (en.box as Array).size() != 4:
+			p.wait_at(Vector2i(map._place_at))
+		map._place_at = null
 	return p
+
+# Where they wait, from one square: its room, else a box round it with room for them.
+func wait_at(sq: Vector2i) -> void:
+	var i := Walls.room_at(Walls.rooms_of(rec), Vector2(sq) + Vector2(0.5, 0.5))
+	if i >= 0:
+		e.room = str(Walls.rooms_of(rec)[i].get("id", ""))
+		e.box = []
+	else:
+		var n := 0
+		for w in e.who:
+			n += int(w.get("n", 1))
+		var cr := _cols_rows(rec)
+		var side := mini(clampi(ceili(sqrt(n * 2.0)), 3, 12), mini(cr.x, cr.y))
+		var at := (sq - Vector2i.ONE * (side / 2)).clamp(Vector2i.ZERO, cr - Vector2i.ONE * side)
+		e.box = [at.x, at.y, side, side]
+		e.room = ""
+	_build_bar()
+	mv._canvas.queue_redraw()
 
 func _start() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

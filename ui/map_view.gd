@@ -2016,12 +2016,22 @@ func stop_ruler() -> void:
 	_rebuild_bar()
 	_canvas.queue_redraw()
 
-# Add a token here: the + Token list, the token on this square.
+# Insert here (Add a token here, for a player's own map): the + Token window, what's picked on this square.
 var _place_at = null  # Vector2i, or null: the middle of the view
+var _place_spot := Vector2.ZERO  # just where it was held (squares): a piece two squares wide goes to the side held
 
-func add_token_at(sq: Vector2i) -> void:
+func add_token_at(sq: Vector2i, spot = null) -> void:
 	_place_at = sq
+	_place_spot = spot if spot is Vector2 else Vector2(sq) + Vector2(0.5, 0.5)
 	await _open_picker()
+
+# Where a piece from the window goes (ui/pieces_tab.gd): the place held, else the middle of what's on the screen.
+func insert_spot() -> Vector2:
+	if _place_at != null:
+		return _place_spot
+	if is_3d() and is_instance_valid(_view3d):
+		return Vector2(_view3d.cam_focus.x, _view3d.cam_focus.z)
+	return squares_at(size / 2.0)
 
 func remove_token(i: int) -> void:
 	var toks := _tokens()
@@ -5705,7 +5715,7 @@ func _build_picker() -> Control:
 	var dm := TableNet.is_dm_profile(ch)
 	var title := K.L("Add a token", t.fh, 19, t.text)
 	# Tabs across the top (the user's pick A, 2026-12-13, mockups/shots/app/token-panel-options.jpg:
-	# "let's go with A> Tabs across the top"): the DM's Tokens and the map's Encounters (loot and NPC
+	# "let's go with A> Tabs across the top"): the DM's Tokens, the map's Encounters and (2026-12-31) the furniture's Pieces (loot and NPC
 	# lists join them); a player's picker, and a plain token's stat block, keep their title. The
 	# plain token and the names switch went into •••, so the pictures come sooner.
 	var tabs := K.HB(0)
@@ -5840,6 +5850,10 @@ func _build_picker() -> Control:
 	map_hint.name = "MapRosterHint"
 	map_hint.visible = false
 	v.add_child(map_hint)
+	# The furniture (ui/pieces_tab.gd): the DM's third tab.
+	var pieces: Control = load("res://ui/pieces_tab.gd").make(self)
+	pieces.visible = false
+	v.add_child(pieces)
 	# Each CR's heading and grid, made as a year's creatures come in: a year's pictures are made
 	# the first time it's shown (all ~340 at once lagged on the tablet, 2026-12-07).
 	var sections := {}  # cr → [heading, grid, cr]
@@ -5885,14 +5899,22 @@ func _build_picker() -> Control:
 					break
 	var apply_now := func():
 		var encs: bool = f.tab == "encounters" and dm and not f.give
+		var bits: bool = f.tab == "pieces" and dm and not f.give
+		pieces.visible = bits
+		more.visible = not f.give and not bits  # a plain token and the monsters' names: not about these
+		extras.visible = extras.visible and not bits
+		if bits:
+			pieces.custom_minimum_size.x = v.custom_minimum_size.x
+			pieces.fill()
 		enc_row.visible = encs
 		whole_box.visible = false  # fill_enc shows it when there's something to add up
 		enc_hint.visible = encs
-		search_row.visible = not encs
-		chips.visible = not encs
-		if encs:
+		search_row.visible = not encs and not bits
+		chips.visible = not encs and not bits
+		if encs or bits:
 			cr_row.visible = false
-			fill_enc.call()
+			if encs:
+				fill_enc.call()
 			for c in [map_grid, map_hint, map_head]:
 				c.visible = false
 			for sec in sections.values():
@@ -5960,7 +5982,7 @@ func _build_picker() -> Control:
 			tabs.remove_child(c)  # now, so the new ones keep their names (Tab_tokens), and none is there twice for a frame (it widened the card for good)
 			c.queue_free()
 		var n_enc := MapPrep.encounters(current()).size()
-		for tb in [["tokens", "Tokens"], ["encounters", "Encounters %d" % n_enc if n_enc else "Encounters"]]:
+		for tb in [["tokens", "Tokens"], ["encounters", "Encounters %d" % n_enc if n_enc else "Encounters"], ["pieces", "Pieces"]]:
 			var on: bool = f.tab == tb[0]
 			var c := K.P({"fill": Color(t.accent, 0.18) if on else Color(0, 0, 0, 0), "radius": 10}, K.L(tb[1], t.fb, 14, t.accent if on else t.text2), [12, 5, 12, 5])
 			c.name = "Tab_" + str(tb[0])
@@ -6267,7 +6289,7 @@ func _place_token(kind: String, year := "", extra := {}) -> void:
 	var toks := _tokens()
 	var sq := _square_at(size / 2) if _place_at == null else Vector2i(_place_at)
 	_place_at = null
-	# The next free square from the middle of the view (or the one held: Add a token here).
+	# The next free square from the middle of the view (or the one held: Insert here).
 	var taken := {}
 	for x in toks:
 		taken[Vector2i(int(x.c), int(x.r))] = true

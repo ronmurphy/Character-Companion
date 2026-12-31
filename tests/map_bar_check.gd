@@ -560,7 +560,7 @@ func _menu_checks(mv: Control, net) -> void:
 	rows = _menu_rows(mv)
 	# No "Name the monsters" (the UI audit #16, the user's pick B, 2026-12-20): an old map's monsters
 	# get names once, as it loads (ui/map_view.gd _name_old_map).
-	ok("menu: holding an empty square: Add a token here, Measure, Point here", rows == ["Menu_Addatokenhere", "Menu_Measurefromhere", "Menu_Pointhere"], rows)
+	ok("menu: holding an empty square: Insert here, Measure, Point here", rows == ["Menu_Inserthere", "Menu_Measurefromhere", "Menu_Pointhere"], rows)
 	await _click(mv, sp, MOUSE_BUTTON_LEFT, false)
 	ok("menu: lifting after the hold selects nothing", mv._sel == -1 and is_instance_valid(mv._pop_node))
 	await _menu_tap(mv, "Menu_Pointhere")
@@ -636,16 +636,16 @@ func _menu_checks(mv: Control, net) -> void:
 	await _menu_tap(mv, "Menu_Measurefromhere")
 	ok("menu: measuring from a token counts from it", mv._ruler_tok == "gm" and mv._ruler[0] == Vector2i(3, 2), [mv._ruler_tok, mv._ruler])
 	mv.stop_ruler()
-	# Add a token here: the + Token list, then the token on that square.
+	# Insert here: the + Token window, then the token on that square.
 	await _click(mv, sp)
-	await _menu_tap(mv, "Menu_Addatokenhere")
+	await _menu_tap(mv, "Menu_Inserthere")
 	await _frames()
 	var cells: Array = mv._picker.find_children("*", "VBoxContainer", true, false).filter(func(c): return c.has_meta("group") and c.is_visible_in_tree()) if is_instance_valid(mv._picker) else []
 	var before: int = toks.size()
 	if cells.size():
 		await _press(cells[0].get_child(0).get_global_rect().get_center())
 		await _frames()
-	ok("menu: Add a token here puts it on the square held", toks.size() == before + 1 and Vector2i(toks[-1].c, toks[-1].r) == sq, [toks.size(), toks[-1] if toks.size() else {}])
+	ok("menu: Insert here puts a token on the square held", toks.size() == before + 1 and Vector2i(toks[-1].c, toks[-1].r) == sq, [toks.size(), toks[-1] if toks.size() else {}])
 	# A slow drag: held still long enough for the menu, then moved on: the menu shuts, the token moves.
 	await create_timer(0.6).timeout  # the map glided (a card's column)
 	gk = mv._token_index("gm")
