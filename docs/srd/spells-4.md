@@ -39,7 +39,7 @@ The states are those of [srd-reading.md](../srd-reading.md).
 | Secret Chest | p. 177 | p. 160 | The words, the materials | | at the table |
 | Stone Shape | p. 183 | p. 165 | The words | | at the table |
 | Stoneskin | p. 183; nonmagical only | p. 165; any | in_app buff, `core/play.gd after_defenses` | item_play | right |
-| Vitriolic Sphere | – | p. 172; 10d4, then 5d4 for those who failed | Placed, half; the 5d4 from the status row | srd_second | right |
+| Vitriolic Sphere | – | p. 172; 10d4, then 5d4 for those who failed | Placed, half; the 5d4 from the status row; a monster's comes once, and knocks nobody Prone (2027-01-01) | srd_second, duet31_fight | **fixed** |
 | Wall of Fire | p. 190; DEX as it appears; later 5d8 with NO save | p. 172; the same | Drawn on the map before the slot is spent, and it stands there till it ends (`core/spell_walls.gd`, `ui/wall_place.gd`), with the side that burns; who it appears on is ticked, each with a save; later 5d8 with none, asked as someone goes in or ends a turn there. No cover from an area | spell_walls, spells_mid, monster_zones, duet31_fight | **fixed** |
 
 ## What's left, the ones a table meets most often first

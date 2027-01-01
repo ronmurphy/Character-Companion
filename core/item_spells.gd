@@ -60,7 +60,7 @@ const SPELLS := {
 			"note": "last charge spent: roll a d20, on a 1 the wand crumbles into ashes and is destroyed",
 			"spells": [
 				["Command", 1, {"note": "'flee' or 'grovel' only"}],
-				["Fear", 3, {"note": "60-foot Cone"}],
+				["Fear", 3, {"size": 60, "note": "60-foot Cone"}],
 			],
 		},
 	},
@@ -908,25 +908,25 @@ const SPELLS := {
 # by this sheet or another of the same character (the table view has two).
 static var casting := 0
 
-const _RUNS := "It moves away from you as far as it can on each of its turns, and never willingly to within 30 ft. No reactions; its action is only Dash, or getting free. It repeats the save at the end of each of its turns."
-const _RUNS_24 := "It moves away from you as far as it can on each of its turns. No opportunity attacks; its action is only Dash, or getting free. It repeats the save at the end of each of its turns."
-const _AGAIN := "It repeats the save at the end of each of its turns."
+const _RUNS := "It moves away from you as far as it can on each of its turns, and never willingly to within 30 ft. No reactions; its action is only Dash, or getting free."
+const _RUNS_24 := "It moves away from you as far as it can on each of its turns. No opportunity attacks; its action is only Dash, or getting free."
 const _GONE := "it falls into the fissure and is destroyed"
 # An item's own power with a save or an attack roll, written as the free rules' spells are (data/srd_spells.json), so the
 # sheet aims or places it, rolls it and sends it to the DM the same way (SPELLS says what it takes, power_of fills in the
 # rest). sc: what a failed save does beside the damage, or a hit's, as data/in_app.json's save_cond (core/in_app.gd). turns 10: a minute.
+# resave: "at the end of each of its turns, it can repeat the saving throw": the DM gets a line for it then.
 const POWERS := {
 	"Regain a Slot": {"all": {"range": {"origin": "Self"}}},  # ui/sheet.gd cast_from_item
 	"Wave of Terror": {"all": {"save": "wis", "range": {"origin": "Self", "feet": 0, "aoeType": "Sphere", "aoeValue": 30}},
-		"2014": {"sc": {"cond": ["Frightened"], "turns": 10, "pick": true, "not_me": true, "note": _RUNS}},
-		"2024": {"sc": {"cond": ["Frightened"], "turns": 10, "pick": true, "not_me": true, "note": _RUNS_24}}},
+		"2014": {"sc": {"cond": ["Frightened"], "turns": 10, "resave": true, "pick": true, "not_me": true, "note": _RUNS}},
+		"2024": {"sc": {"cond": ["Frightened"], "turns": 10, "resave": true, "pick": true, "not_me": true, "note": _RUNS_24}}},
 	"Haunting Tune": {"all": {"save": "wis", "range": {"origin": "Self", "feet": 0, "aoeType": "Sphere", "aoeValue": 30},
-		"sc": {"cond": ["Frightened"], "turns": 10, "pick": true, "not_me": true, "note": _AGAIN + " One that saves is immune to these pipes for 24 hours."}}},
+		"sc": {"cond": ["Frightened"], "turns": 10, "resave": true, "pick": true, "not_me": true, "note": "One that saves is immune to these pipes for 24 hours."}}},
 	"Thunderous Blast": {"all": {"save": "con", "range": {"origin": "Self", "feet": 0, "aoeType": "Cone", "aoeValue": 30}, "description": "Half as much damage on a success.",
 			"damage": {"dice": "5d6", "type": "thunder"}, "sc": {"cond": ["Deafened"], "turns": 10, "note": "Made of glass or crystal: disadvantage, and 10d6."}},
 		"2024": {"damage": {"dice": "5d8", "type": "thunder"}, "sc": {"cond": ["Deafened"], "turns": 10}}},
-	"Cone of Fear": {"2014": {"save": "wis", "range": {"origin": "Self", "feet": 0, "aoeType": "Cone", "aoeValue": 60}, "sc": {"cond": ["Frightened"], "turns": 10, "note": _RUNS}}},
-	"Paralyzing Ray": {"all": {"save": "con", "range": {"origin": "Ranged", "feet": 60}, "sc": {"cond": ["Paralyzed"], "turns": 10, "note": _AGAIN}}},
+	"Cone of Fear": {"2014": {"save": "wis", "range": {"origin": "Self", "feet": 0, "aoeType": "Cone", "aoeValue": 60}, "sc": {"cond": ["Frightened"], "turns": 10, "resave": true, "note": _RUNS}}},
+	"Paralyzing Ray": {"all": {"save": "con", "range": {"origin": "Ranged", "feet": 60}, "sc": {"cond": ["Paralyzed"], "turns": 10, "resave": true}}},
 	"Ram's Head": {"all": {"attack": "ranged", "range": {"origin": "Ranged", "feet": 60}, "damage": {"dice": "2d10", "type": "force"},
 		"sc": {"fail": "pushed %d ft away from you"}}},
 	"Bolt of Lightning": {"2014": {"castingTime": "with an attack", "spare": true, "save": "dex", "range": {"origin": "Self", "feet": 0, "aoeType": "Line", "aoeValue": 120}, "damage": {"dice": "4d6", "type": "lightning"},
@@ -936,7 +936,7 @@ const POWERS := {
 	"Flaming Fissure": {"2014": {"save": "dex", "range": {"origin": "Ranged", "feet": 120}, "sc": {"fail": _GONE}}},
 	"Pure Rebuke": {"2024": {"save": "dex", "range": {"origin": "Ranged", "feet": 120}, "sc": {"fail": _GONE, "note": "On a success: 4d6 psychic instead."}}},
 	"Ultimate End": {"2024": {"save": "dex", "range": {"origin": "Ranged", "feet": 120}, "sc": {"fail": _GONE, "note": "On a success: 4d6 psychic instead."}}},
-	"Terrify": {"all": {"save": "wis", "range": {"origin": "Self", "feet": 0, "aoeType": "Sphere", "aoeValue": 30}, "sc": {"cond": ["Frightened"], "turns": 10, "not_me": true, "note": _AGAIN}}},
+	"Terrify": {"all": {"save": "wis", "range": {"origin": "Self", "feet": 0, "aoeType": "Sphere", "aoeValue": 30}, "sc": {"cond": ["Frightened"], "turns": 10, "resave": true, "not_me": true}}},
 	"Command Obedience": {"all": {"save": "wis", "range": {"origin": "Self", "feet": 0, "aoeType": "Sphere", "aoeValue": 120},
 		"sc": {"cond": ["Charmed"], "pick": true, "not_me": true, "note": "For 8 hours. Over if you or your friends harm it, or it's told to do something against its nature."}}},
 	"Bead of Force": {"all": {"save": "dex", "range": {"origin": "Ranged", "feet": 60, "aoeType": "Sphere", "aoeValue": 10}, "damage": {"dice": "5d4", "type": "force"},
@@ -1130,6 +1130,8 @@ static func options(ch: Dictionary) -> Array:
 				sp = sp.merged({"castingTime": "1 bonus action"}, true)
 			if more.has("ft"):
 				sp = sp.merged({"range": U.dg(sp, "range").merged({"feet": int(more.ft)}, true)}, true)
+			if more.has("size"):  # a bigger area than the spell's own (2024's Wand of Fear: a 60-foot Cone)
+				sp = sp.merged({"range": U.dg(sp, "range").merged({"aoeValue": int(more.size)}, true)}, true)
 			if more.get("uncast", false):
 				sp = sp.merged({"power": true}, true)
 			if more.has("gem"):

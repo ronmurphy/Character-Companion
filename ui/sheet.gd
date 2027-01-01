@@ -3106,6 +3106,8 @@ func _reckless_ab(a: Dictionary) -> String:
 	return "" if a.get("ranged", false) or _thrown_far(a) else "str"
 
 func _thrown_far(a: Dictionary) -> bool:
+	if a.get("opp", false) == true:
+		return false  # an opportunity attack is a melee one, wherever the creature's token stands by now
 	var notes := str(a.get("notes", ""))
 	if str(a.get("kind", "")) != "weapon" or not notes.contains("Thrown") or not is_inside_tree():
 		return false
@@ -3618,7 +3620,7 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	if free == "":
 		_cleave_watch(a)
 	_send_attack(str(a.name), int(h[1]), h[2] == 20, int(dm[1]) + int(rr.add), _dmg_type(a), false,
-		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts, "mastery": mast, "critical": h[2] == 20 or auto}.merged({"miss_half": true} if half else {}).merged(GearUse.on_hit("net", _rules() == "2024") if a.has("net") else {}).merged({"wm": "magic"} if a.has("ammo") else {}).merged(_emp_watch(int(emp.cost), half)))  # (its last magic arrow is gone from the bow by now)
+		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts, "mastery": mast, "critical": h[2] == 20 or auto}.merged({"miss_half": true} if half else {}).merged(GearUse.on_hit("net", _rules() == "2024") if a.has("net") else {}).merged({"wm": "magic"} if a.has("ammo") else {}).merged({"melee": true} if a.get("opp", false) == true and a.get("ranged", false) != true else {}).merged(_emp_watch(int(emp.cost), half)))  # (its last magic arrow is gone from the bow by now)
 	if half:
 		h[3].append(["On a miss, half of it all the same (Potent Cantrip)", t.text2])
 	var ml := Mastery.if_line(ch, a)
@@ -8905,6 +8907,10 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# at all is placed too (Entangle, Fear), so everyone in it saves, the players as well (found 2026-12-23:
 	# it went to the one creature aimed at); not one creature's with a size of its own (Phantasmal Force: "one").
 	var sc := InApp.save_cond_in(sp, _rules())
+	# On yourself only (Boots of Levitation, a Cloak of the Bat, Ascendant Step): no creature to save. It had gone to
+	# the one aimed at last (Duet's list, 2027-01-01, 1).
+	if sc.get("one", false) == true and str(U.dg(sp, "range").get("origin", "")) == "Self":
+		sc = {}
 	# Its save comes after the hit or the damage: in words on the DM's card, nothing on by itself.
 	var sc_then := _then_words(sp, sc)
 	if SrdSpells.saves_after(sp):

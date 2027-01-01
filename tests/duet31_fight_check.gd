@@ -1,6 +1,6 @@
 # Claude Duet's list of 2026-12-31, the fight's part: Shield counts the cover, no answer to a hit that did nothing, what a
 # monster's spell leaves when a phone is asked and by the DM's own "Failed", an outlined creature isn't invisible, whose
-# cover counts, and small ones of the rules. With tests/monster_zones_check.gd's table and helpers.
+# cover counts, and small ones of the rules. And his list of 2027-01-01: acid that comes once more, a burst through flames. With tests/monster_zones_check.gd's table and helpers.
 # Through tests/all.sh (duet31_fight): its own settings. -- OUT_DIR
 extends "res://tests/monster_zones_check.gd"
 
@@ -13,7 +13,7 @@ const SpellList := preload("res://core/spell_list.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
 const LevelUp := preload("res://core/level_up.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
-const DUETS := 62
+const DUETS := 72
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -35,6 +35,8 @@ func _run() -> void:
 	await _steps_inside()
 	await _web_cover()
 	await _still()
+	await _acid_once()
+	await _burst_by_fire()
 	if ran != DUETS:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or DUETS is old)" % [ran, DUETS])
 		failed += 1
@@ -304,4 +306,54 @@ func _still() -> void:
 	await _foes([["s", "Shrieker", "shrieker", {"ed": "2014", "c": 20, "r": 20}], ["g1", "Goblin", "goblin", {"ed": "2014", "c": 24, "r": 20}]])
 	ok("2014's shrieker doesn't move at all", mv.speed_squares(_tok("s")) == 0, mv.speed_squares(_tok("s")))
 	ok("…a goblin its 6 squares", mv.speed_squares(_tok("g1")) == 6, mv.speed_squares(_tok("g1")))
+	await _dm_done()
+
+# ---------- 2027-01-01, M2: more acid "at the end of its next turn", once, and nobody falls ----------
+
+func _acid_once() -> void:
+	var acid := TurnHarm.ACID.merged({"dice": "5d4"})
+	await _hero_on("2024", ["d1", "Black Dragon", "adult-black-dragon"])
+	var full := _php()
+	net.harm_put("eri", acid, "a1", net.table_token("d1"))
+	_my_turn()
+	var r := _rows("harm")
+	ok("Vitriolic Sphere's later acid, as your turn ends", r.size() == 1 and _said(r[0]).contains("5d4 acid"), r.map(_said))
+	if r.size():
+		await _tap(r[0], "DueRoll")
+	ok("…rolled: 5 to 20 off", full - _php() >= 5 and full - _php() <= 20, [full, _php()])
+	ok("…and that was it", not net.my_entry().has("harm"), net.my_entry())
+	await _player_done()
+	for x in [["adult-black-dragon", acid, false], ["giant-frog", TurnHarm.lasting(act("giant-frog", "2024", "Swallow")), true]]:
+		await _foes([["m", "Monster", x[0], {"ed": "2024"}], ["g1", "Goblin", "goblin", {"ed": "2024"}], ["g2", "Grik", "goblin", {"ed": "2024"}]])
+		net.harm_put("g1", x[1], "a2", _tok("m"))
+		for i in 8:
+			if _rows("harm").size():
+				break
+			_next()
+		r = _rows("harm")
+		ok("%s: the DM's line for what comes later" % x[0], r.size() == 1, [x[1], _lines()])
+		if r.size():
+			await _tap(r[0], "DueRoll")
+		ok("…once, and %s" % ("out of the frog, Prone" if x[2] else "the goblin stays on its feet"), not Fight.entry(net.fight, "g1").has("harm") and _has_cond("g1", "Prone") == x[2], Fight.entry(net.fight, "g1"))
+		await _dm_done()
+
+# ---------- 2027-01-01, M9: a burst through a Wall of Fire ----------
+
+func _burst_by_fire() -> void:
+	await _foes([["m", "Magmin", "magmin", {"ed": "2014", "c": 24, "r": 20, "hp": 5}], ["holt", "Holt", "", {"dev": "dev2", "owner": "dev2", "c": 26, "r": 20}]])
+	net.sheets = {"dev2": hero("Fighter", 5, [], "2014")}
+	net.peers = {2: {"tcp": null, "out": [], "device": "dev2", "name": "Holt", "char": "Holt", "state": "in"}}
+	_wall_up("Wall of Fire", "2014", 25)
+	SW.lay(net)
+	ok("a Wall of Fire between them is cover from an arrow", int(TargetPick.cover_of(self, "m", "holt").get("n", 0)) > 0, TargetPick.cover_of(self, "m", "holt"))
+	net.hurt_token("m", 20, "a sword")
+	var r := _rows("burst")
+	ok("a magmin bursts as it dies", r.size() == 1, _rows())
+	if r.size():
+		await _tap(r[0], "DueRoll")
+	var e := {}
+	for x in net.combat_log:
+		if str(x.get("to_dev", "")) == "dev2" and x.get("ask", false) == true:
+			e = x
+	ok("…Holt's save has no cover from the flames", e.size() > 0 and str(e.get("save_ab", "")) == "dex" and int(e.get("cover", 0)) == 0, e)
 	await _dm_done()

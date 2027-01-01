@@ -7,7 +7,7 @@ text on its card. States: [srd-reading.md](../srd-reading.md).
 
 | Spell | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| Acid Arrow | p. 114: 4d4 acid, 2d4 at its next turn's end, half on a miss | p. 107: the same | `core/srd_spells.gd SECOND`, `miss_half`; both grow with the slot | srd_second | right |
+| Acid Arrow | p. 114: 4d4 acid, 2d4 at its next turn's end, half on a miss | p. 107: the same | `core/srd_spells.gd SECOND`, `miss_half`; both grow with the slot; the later acid comes once, a monster's too (`ui/turn_due.gd`, 2027-01-01) | srd_second, duet31_fight | **fixed** |
 | Aid | p. 114: three creatures, + 5 hit points, 5 more a level | p. 107: the same; Bard, Druid, Ranger too | `data/in_app.json` buff, `core/item_play.gd` | item_play, spellcasting, srd_fixes | right |
 | Alter Self | p. 114: concentration; Natural Weapons 1d6, + 1, magic | p. 107: 1d6, your casting ability | The words; Unarmed Strike stays as it was |  | **missing**: The option isn't asked at the cast: Natural Weapons should change the Unarmed Strike (1d6, 2014 magic +1, 2024 your casting ability), Aquatic Adaptation should give a swim speed, and an action should swap the option. [M · rare] |
 | Animal Messenger | p. 115 | p. 108: a CHA save, none for CR above 0 | The words | | at the table |

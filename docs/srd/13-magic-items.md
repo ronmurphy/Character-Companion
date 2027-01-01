@@ -97,7 +97,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Berserker Axe: + 1, a hit point a level | p. 211 | p. 213 | Both years (2014's three axes were missing) | item_rules, magic_items | **fixed** |
 | … the curse: disadvantage with other weapons, DC 15 or berserk | p. 211 | p. 213 | Text |  | **missing**: No disadvantage on attacks with other weapons, and no DC 15 Wisdom save, asked when another creature damages you, or you go berserk. [M · rare · cursed items] |
 | Boots of Elvenkind | p. 212 | p. 213 | Advantage on Stealth | item_rules | right |
-| Boots of Levitation | p. 212 | p. 213 | Levitate on you, at will | item_play | right |
+| Boots of Levitation | p. 212 | p. 213 | Levitate on you, at will | item_play, item_powers: nobody else is asked for a save (2027-01-01) | **fixed** |
 | Boots of Speed | p. 212 | p. 214 | Speed doubled, opportunity attacks; its 10 minutes counted by the fight's rounds and the DM's clock (`core/item_play.gd` in_all) | item_play, magic_items | **fixed** |
 | Boots of Striding and Springing | p. 212 | p. 214 | Speed 30, never slowed; the jump with the sheet's speeds (`core/play.gd jumps`) | item_rules, moves | right |
 | Boots of the Winterlands | p. 212 | p. 214 | Cold resistance; ice is the DM's | item_rules | right |
@@ -118,7 +118,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | … disadvantage to see you | p. 214 | p. 215 | Text | | at the table |
 | Cloak of Invisibility: a charge, an hour | | p. 215 | `SWITCHES`; it was missing from the list | magic_items | **fixed** |
 | Cloak of Protection | p. 214 | p. 216 | + 1 AC and saves | item_rules | right |
-| Cloak of the Bat | p. 214 | p. 216 | Stealth, fly 40, Polymorph once a dawn | item_play | right |
+| Cloak of the Bat | p. 214 | p. 216 | Stealth, fly 40, Polymorph once a dawn | item_play, item_powers: nobody else is asked for a save (2027-01-01) | **fixed** |
 | Cloak of the Manta Ray | p. 214 | p. 216 | Swim 60 | item_rules | right |
 | Crystal Balls, all four | p. 214–215 | p. 216 | Scrying, Detect Thoughts, Suggestion, DC 17 | item_play | right |
 | Cube of Force | p. 215 | p. 216 | 2024: its six spells and charges. 2014: its card's Use takes the face's 1 to 5 charges; the barrier, and what drains more, is text | item_play, magic_items | **partly**: 2014: only the charges are taken: which face is up and what it keeps out for the minute isn't kept or shown, nor the extra charges some spells drain. [M · rare] |
@@ -208,7 +208,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Mace of Disruption, its light (20 ft and 20 more) | p. 229 | p. 229 | `core/walls.gd gear_lights`: in the Light button while it's held | gear_in_use | **fixed** |
 | Mace of Smiting: + 1, + 3 against a construct | p. 229 | p. 229 | `HIT_VS`, `RIDERS` | riders | right |
 | Mace of Smiting: "when you roll a 20", 2d6 (2024 7), a construct 4d6 (14) | p. 229 | p. 229 | `nat` in `RIDERS`: only a 20 on the d20 | riders, magic_items | **fixed** |
-| Mace of Terror: a charge, 30 ft, WIS DC 15 or Frightened, a minute | p. 229 | p. 229 | `POWERS`: the save goes to the DM's card, the creatures of your choice | item_powers | **fixed** |
+| Mace of Terror: a charge, 30 ft, WIS DC 15 or Frightened, a minute | p. 229 | p. 229 | `POWERS`: the save goes to the DM's card, and again as each of its turns ends (`resave`, 2027-01-01), the creatures of your choice | item_powers | **fixed** |
 | Mantle of Spell Resistance: advantage on saves against spells | p. 229 | p. 229 | Said on the save card, not rolled by itself | item_rules | right |
 | Manuals of Bodily Health, Gainful Exercise, Quickness of Action: + 2 and the most goes up 2 (2024 30 at most) | p. 229–230 | p. 229–230 | "Read it" on the book's card (`core/play.gd read_book`, `ui/sheet.gd _item_build`): + 2 to the score (30 at most), 2014 raises its maximum by 2 too (`core/engine.gd score_cap`, `core/level_up.gd feat_cap`), and the book loses its magic for a century | score_books | **fixed** |
 | Medallion of Thoughts: 3 charges, 1d3 back (2024 5 and 1d4) | p. 230 | p. 230 | `core/item_spells.gd` | item_play | right |
@@ -229,7 +229,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Periapt of Proof against Poison: immune to poison and Poisoned | p. 232 | p. 234 | `WORN` | | right, no check |
 | Periapt of Wound Closure: 2014 stable at your turn; 2024 a 9 or lower is a 10; Hit Dice doubled | p. 232 | p. 234 | `core/play.gd death_save, hit_dice_hp` | item_rules | right |
 | Philter of Love | p. 232 | p. 234 | Used up, the words | | at the table |
-| Pipes of Haunting: 3 charges, 30 ft, WIS DC 15 or Frightened | p. 232 | p. 234 | `POWERS`: the save goes to the DM's card | item_powers | **fixed** |
+| Pipes of Haunting: 3 charges, 30 ft, WIS DC 15 or Frightened | p. 232 | p. 234 | `POWERS`: the save goes to the DM's card, and again as each of its turns ends (`resave`, 2027-01-01) | item_powers | **fixed** |
 | Pipes of the Sewers: 3 charges, swarms of rats | p. 232–233 | p. 234 | The charges; the rats are the DM's | | at the table |
 | Plate Armor of Etherealness: Etherealness, 10 minutes (2024: as the spell), once a dawn | p. 233 | p. 234 | 2024 has the half plate too. The use isn't counted | | at the table |
 | Potion of Animal Friendship: 2014 the spell at will for an hour, DC 13; 2024 once, at level 3 | p. 233 | p. 235 | Drunk, then cast under From your items: at will for the hour, or 2024's once at level 3 (`core/item_spells.gd`) | eight_rules | **fixed** |
@@ -358,9 +358,9 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | … it ignores resistance to slashing | p. 248 | p. 250 | A Vorpal Sword's hit says it goes past slashing, and the DM's card doesn't halve it (the row above it already says so): `ui/sheet.gd`, `ui/hit_card.gd`, `core/monsters.gd` | item_powers | **fixed** (seen 2026-12-27) |
 | Wand of Binding, 2014: a charge for advantage on a save or an escape | p. 248 |  | Its charge is its card's Use, a reaction; the advantage is by hand | magic_items | **partly**: The charge and the reaction go; the advantage on the save or the check to escape is by hand: offer it on that save's card. [S · rare · item on the reroll card] |
 | Wand of Enemy Detection, Secrets | p. 248–249 | p. 250–251 | Charges; the DM answers | | at the table |
-| Wand of Fear: Command, a charge; 2024 Fear, 3 charges, 60 ft | p. 248 | p. 250 | `core/item_spells.gd` | | right, no check |
-| Wand of Fear, 2014: Cone of Fear, 2 charges, WIS DC 15 or Frightened | p. 248 | | Its 2 charges are its card's Use; no save goes to the DM | `POWERS`: a row of its own, the save goes to the DM's card | magic_items, item_powers | **fixed** |
-| Wand of Paralysis: a charge, CON DC 15 or Paralyzed | p. 249 | p. 251 | `POWERS`: the save goes to the DM's card | item_powers | **fixed** |
+| Wand of Fear: Command, a charge; 2024 Fear, 3 charges, 60 ft | p. 248 | p. 250 | `core/item_spells.gd`; placed as 60 ft, not the spell's own 30 (`size`) | item_powers | **fixed** |
+| Wand of Fear, 2014: Cone of Fear, 2 charges, WIS DC 15 or Frightened | p. 248 | | Its 2 charges are its card's Use; no save goes to the DM | `POWERS`: a row of its own, the save goes to the DM's card, and again as each of its turns ends (`resave`, 2027-01-01) | magic_items, item_powers | **fixed** |
+| Wand of Paralysis: a charge, CON DC 15 or Paralyzed | p. 249 | p. 251 | `POWERS`: the save goes to the DM's card, and again as each of its turns ends (`resave`, 2027-01-01) | item_powers | **fixed** |
 | Wand of the War Mage: + 1 to + 3 to spell attacks, no half cover | p. 249 | p. 251 | `mods`, `core/cover.gd ignores` | cover | right |
 | Wand of Web: DC 15; 2024 DC 13 | p. 249 | p. 251 | `core/item_spells.gd` | | right, no check |
 | Wand of Wonder | p. 249–250 | p. 251–252 | Charges; the d100 table is text, rolled by hand | | at the table |

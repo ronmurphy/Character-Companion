@@ -252,8 +252,8 @@ static func mine(tu, r: Dictionary, typed: bool) -> bool:
 		return true  # the DM did it meanwhile
 	var did := {"t": _said(int(got.total), r.h) + (", a save for half" if str(r.h.get("ab", "")) != "" else ""), "hits": [net.turn_harm(r.h, int(got.total), got.parts)]}
 	_did(net, r, did)
-	if r.at == "now":
-		net.harm_off(str(r.id), "", str(r.h.get("uid", "")))
+	if r.at == "now" or r.h.get("once", false) == true:  # (once: an Acid Arrow's later acid, "at the end of its next turn")
+		net.harm_off(str(r.id), str(r.h.tie) if r.at != "now" else "", str(r.h.get("uid", "")))
 	_redraw(tu)
 	return true
 
@@ -289,8 +289,9 @@ static func theirs(tu, r: Dictionary) -> void:
 	if r.at == "now":
 		net.harm_off(str(r.id), "", str(h.get("uid", "")))
 	if h.get("once", false) == true:
-		# 2024's giant frog: "If that damage doesn't kill it, the frog disgorges it, causing it to exit Prone."
 		net.harm_off(str(r.id), str(h.tie), str(h.get("uid", "")))
+	if h.get("once", false) == true and str(h.tie) == "Swallowed":
+		# 2024's giant frog: "If that damage doesn't kill it, the frog disgorges it, causing it to exit Prone."
 		net.fight_op({"op": "cond", "id": str(r.id), "n": "Prone", "on": true, "left": -1})
 	_redraw(tu)
 
@@ -476,7 +477,7 @@ static func burst(tu, r: Dictionary, typed := false) -> void:
 	if them.size():
 		said.append("%s asked" % net._and(them.map(func(x): return str(x.name))) + (", %s" % _said(int(got.total), h) if int(got.total) > 0 else ""))
 	for x in on:
-		var cov := int(load("res://ui/target_pick.gd").cover_of(tree, str(r.id), str(x.id)).get("n", 0)) if str(h.ab) == "dex" and r.get("zone", false) != true else 0  # (zone: a Web or the like that lies there: no cover from its caster; Duet's list, 2026-12-31, #6)
+		var cov := int(load("res://ui/target_pick.gd").cover_of(tree, str(r.id), str(x.id), null, true).get("n", 0)) if str(h.ab) == "dex" and r.get("zone", false) != true else 0  # (true: it bursts, and flames are no cover from that; zone: a Web or the like that lies there: no cover from its caster; Duet's list, 2026-12-31, #6)
 		if str(x.dev) != "":
 			var c := {"from": str(h.from), "from_id": str(r.id), "art": str(tk.get("art", "")), "what": str(h.name), "ab": str(h.ab), "dc": int(h.dc), "dmg": int(got.total), "type": str(h.type) if int(got.total) > 0 else "",
 				"parts": got.parts, "half": h.half == true, "cover": cov, "hide_dc": load("res://ui/save_call.gd").hides_dc()}

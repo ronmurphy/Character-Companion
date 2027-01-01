@@ -1,11 +1,11 @@
 # Claude Duet's list of 2026-12-31, the player's sheet: a Transmuted wall's damage on the map, what a dragonborn's breath
 # ends, a Spiritual Weapon while you're a misty cloud, where 2024's Daylight goes, your own attacks while a Faerie Fire
-# outlines you, and standing up at a speed of 0. With tests/spells_three_check.gd's table and helpers.
+# outlines you, and standing up at a speed of 0. And his list of 2027-01-01: what an opportunity attack is made with. With tests/spells_three_check.gd's table and helpers.
 # Through tests/all.sh (duet31_sheet): its own settings. -- OUT_DIR
 extends "res://tests/spells_three_check.gd"
 
 const AREA := {"origin": Vector2(6, 5), "area": {"shape": "cone", "size": 15, "at": Vector2(6, 5), "dir": Vector2(1, 0)}, "monsters": [{"id": "g1", "name": "Goblin", "art": "goblin", "c": 6, "r": 5}], "allies": [], "safe": {}}
-const DUETS := 17
+const DUETS := 27
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -29,6 +29,7 @@ func _run() -> void:
 	await _daylight()
 	await _own_attacks()
 	await _stand_up()
+	await _up_close()
 	if ran != DUETS:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or DUETS is old)" % [ran, DUETS])
 		failed += 1
@@ -164,3 +165,43 @@ func _stand_up() -> void:
 		v.queue_free()
 		ui.queue_free()
 		await _frames()
+
+# ---------- 2027-01-01, M1: "one melee attack", with a weapon you could throw too ----------
+
+func _up_close() -> void:
+	var OppCard = load("res://ui/opp_card.gd")
+	for y in ["2014", "2024"]:
+		var c := hero("Barbarian", 5, [], y, {"abilities": {"str": {"base": 16}, "dex": {"base": 12}, "con": {"base": 14}}})
+		for n in ["Handaxe", "Spear", "Longbow"]:
+			var it: Dictionary = load("res://core/srd_items.gd").find(n, y)
+			it["equipped"] = true
+			Play.add_item(c, it)
+		var sh = await sheet(c)
+		net.lock_off = false
+		net.fight.cur = "g1"
+		c.maps[0].tokens[1].c = 11  # it has walked on, 30 ft away
+		var card = OppCard.new()
+		card.net = net
+		card.q = {"foe_id": "eri", "mover_id": "g1"}
+		card.t = sh.t
+		var rows: Array = card._rows(self)
+		var names := rows.map(func(r): return r[0])
+		ok(y + ": a handaxe and a spear for an opportunity attack, and no longbow", "Handaxe" in names and "Spear" in names and "Unarmed Strike" in names and not "Longbow" in names, names)
+		var spear: Dictionary = sh.s.attacks.filter(func(a): return str(a.name) == "Spear")[0]
+		ok("…a spear in both hands: 1d8, though it's 30 ft away by now", not sh._thrown_far(spear.merged({"opp": true})) and sh._thrown_far(spear) and str(spear.damage).begins_with("1d8") and str(sh.throw_line(spear, true).damage).begins_with("1d6"), spear)
+		var r := []
+		for i in 30:
+			seed(40 + i)
+			net.reaction_used = false
+			sent(net)
+			await rows[names.find("Handaxe")][2].call()
+			await _frames(6)
+			r = attacks_in(sent(net))
+			if r.size() and not r[0].get("nat1", false):
+				break
+		ok("…rolled at the goblin, as a melee attack, with no disadvantage", r.size() == 1 and r[0].to_id == "g1" and r[0].get("melee", false) == true and not str(r[0].rolls).contains("disadvantage"), r)
+		card.free()
+		await bye(sh)
+	for x in [[{"kind": "weapon", "beast": "Giant Octopus", "notes": "Reach 15 ft"}, true], [{"kind": "weapon", "beast": "Giant Ape", "notes": "Range (50/100)"}, false],
+		[{"kind": "weapon", "ranged": true, "notes": "Martial, Thrown, Range (5/15)"}, false], [{"kind": "spell", "notes": ""}, false]]:
+		ok("an opportunity attack with %s: %s" % [x[0].get("beast", "a Net" if x[0].kind == "weapon" else "a spell"), "yes" if x[1] else "no"], OppCard._up_close(x[0]) == x[1], x)

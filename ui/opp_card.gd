@@ -122,7 +122,7 @@ func _rows(tree: SceneTree) -> Array:
 	if sh == null:
 		return out
 	for a in sh.s.get("attacks", []):
-		if str(a.get("kind", "")) in ["spell", "power"] or TargetPick.attack_reach(a) > 10:
+		if not _up_close(a):
 			continue  # a bow or a spell: not an opportunity attack
 		var line := ("+%d to hit" % int(a.toHit)) if int(a.toHit) >= 0 else ("%d to hit" % int(a.toHit))
 		if str(a.get("damage", "")).strip_edges() != "":
@@ -133,6 +133,13 @@ func _rows(tree: SceneTree) -> Array:
 			sh.rail_attack(a, "", true)
 			return true])
 	return out
+
+# "One melee attack": a melee weapon, one you could throw too (a handaxe's "Range (20/60)" had left it out; Duet's list,
+# 2027-01-01, M1), a fist, a beast's bite. A beast's rows don't say which are ranged: one with a range and no reach is.
+static func _up_close(a: Dictionary) -> bool:
+	if str(a.get("kind", "")) in ["spell", "power"] or a.get("ranged", false) == true or a.has("flies"):
+		return false
+	return not a.has("beast") or TargetPick.attack_reach(a) <= TargetPick.arm(a)
 
 # Asked about my steed's reach, not mine (Find Steed, nobody on it: core/opp.gd loose).
 func _its_steed() -> bool:

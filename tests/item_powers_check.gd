@@ -3,7 +3,7 @@
 # With tests/magic_items_check.gd's helpers. Through tests/all.sh (item_powers): its own settings. -- OUT_DIR
 extends "res://tests/magic_items_check.gd"
 
-const POWER_CHECKS := 136
+const POWER_CHECKS := 150
 
 const SaveEdge := preload("res://core/save_edge.gd")
 
@@ -74,8 +74,14 @@ func _powers(y: String) -> void:
 	ok(y + " Mace of Terror: each creature in 30 ft on the DM's card, a DC 15 Wisdom save or Frightened for a minute; 1 charge", r.size() == 3 and r[0].save_ab == "wis" and int(r[0].dc) == 15
 		and r[0].cond == ["Frightened"] and int(r[0].cond_left) == 10 and r[0].save_only and left(me, mace) == 1, [r, Play.item(me, mace).charges])
 	ok("…what it may do then, this year's", str(r[0].cond_note).contains("No opportunity attacks") != old and str(r[0].cond_note).contains("30 ft") == old, r[0])
+	ok("…and it saves again at the end of each of its turns: the DM gets the line", r[0].get("cond_again") == "WIS save, DC 15" and not str(r[0].cond_note).contains("repeats"), r[0])
 	r = await use(sh, me, "Paralyzing Ray")
 	ok(y + " Wand of Paralysis: the one aimed at, Constitution or Paralyzed", r.size() == 1 and r[0].to_id == "g1" and r[0].save_ab == "con" and r[0].cond == ["Paralyzed"] and left(me, ray) == 1, r)
+	ok("…it saves again at the end of each of its turns", r.size() == 1 and r[0].get("cond_again") == "CON save, DC 15" and str(r[0].get("cond_note", "")) == "", r)
+	# The others of Duet's list, 2027-01-01, 2.
+	for n in ["Haunting Tune", "Terrify"] + (["Cone of Fear"] if old else []):
+		var sc: Dictionary = ItemSpells.power_of(n, y).sc
+		ok("…%s too" % n, sc.get("resave", false) == true and int(sc.turns) == 10 and not str(sc.get("note", "")).contains("repeats"), sc)
 	ok("…no more than 3 at once", ItemSpells.most(opt(me, "Ram's Head")) == 3)
 	for i in 20:  # (a natural 1 sends nothing)
 		seed(i)
@@ -120,6 +126,17 @@ func _powers(y: String) -> void:
 	me = hero("Wizard", 5, [], y)
 	add(me, "Wand of Fear")
 	ok(y + " Wand of Fear: %s" % ("its cone, 2 charges" if old else "the spells only"), opt(me, "Cone of Fear").is_empty() != old and (not old or int(opt(me, "Cone of Fear").cost) == 2 and int(opt(me, "Cone of Fear").sp.range.aoeValue) == 60))
+
+	if not old:
+		ok("…its Fear is a 60-foot cone, the spell's own 30", int(load("res://core/area.gd").of_spell(opt(me, "Fear").sp).size) == 60 and int(load("res://core/srd_spells.gd").find("Fear", y).range.aoeValue) == 30, opt(me, "Fear").sp.range)
+	# What an item casts on you alone asks nobody for a save (Duet's list, 2027-01-01, 1).
+	add(me, "Boots of Levitation")
+	add(me, "Cloak of the Bat")
+	sh = await sheet_of(me)
+	for n in ["Levitate", "Polymorph"]:
+		r = await use(sh, me, n, 0)
+		ok("…%s on yourself, a goblin aimed at: cast, and the goblin isn't asked" % n, r.is_empty() and sh.said.contains(n) and not sh.said.contains("failed"), [r, sh.said])
+	sh.queue_free()
 
 	# On a weapon: poison waiting for a hit; a javelin that's a bolt.
 	me = hero("Fighter", 5, [], y)

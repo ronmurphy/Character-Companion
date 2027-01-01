@@ -67,7 +67,7 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 | Search | p. 94 | p. 187 | The Action list asks which skill and rolls it (`ui/sheet.gd act_check`, `core/checks.gd ACTION_SKILLS`); what it finds is the DM's to say | fight_moves | **fixed** |
 | Study | | p. 189 | In 2024's Action list; the checks are on the sheet | turn_ways | **fixed** |
 | Utilize | | p. 191 | "Utilize: use an object ›" in 2024's Action list (`ui/turn_ui.gd`) | bonus_ui, turn_ways | right |
-| Opportunity attacks: a reaction, as it leaves the reach; not by teleport | p. 95 | p. 185, 190 | `ui/map_view.gd _opp_check`, `ui/opp_card.gd` | move | right |
+| Opportunity attacks: a reaction, as it leaves the reach; not by teleport | p. 95 | p. 185, 190 | `ui/map_view.gd _opp_check`, `ui/opp_card.gd`: with any melee weapon, one you could throw too, never thrown (`_up_close`, 2027-01-01) | move, duet31_sheet | **fixed** |
 | Reaction: one until your next turn | p. 91 | p. 186 | `core/table_net.gd use_reaction` | turn_lock | right |
 
 ## Unarmed Strike, Grappling
