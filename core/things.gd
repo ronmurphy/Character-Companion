@@ -25,6 +25,12 @@ const ALL := {
 	"altar": {"name": "Altar", "w": 2, "h": 1},
 	"barrel": {"name": "Barrel", "w": 1, "h": 1},
 	"crate": {"name": "Crate", "w": 1, "h": 1},
+	# For a tavern (the user, 2026-12-31: "all we are missing is benches and round tables, bar stools, and a general counter
+	# top that i could overlap"). joins: laid over each other, their faces never lie just on one another (map_things.gd stands).
+	"roundtable": {"name": "Round table", "w": 2, "h": 2},
+	"stool": {"name": "Bar stool", "w": 1, "h": 1},
+	"bench": {"name": "Bench", "w": 2, "h": 1},
+	"counter": {"name": "Counter", "w": 2, "h": 1, "joins": true},
 	"tent": {"name": "Tent", "w": 2, "h": 2},
 	"log": {"name": "Log", "w": 2, "h": 1},
 	"cart": {"name": "Cart", "w": 2, "h": 3},
@@ -54,7 +60,7 @@ const ALL := {
 	"pumpkin": {"name": "Pumpkin", "w": 1, "h": 1, "fire": [0.0, 0.3, 0.3], "light": "candle", "own": true},
 }
 # The order they're picked from (ui/map_furnish.gd).
-const GROUPS := [["Indoors", ["bed", "table", "chair", "bookshelf", "chest", "barrel", "crate", "altar"]],
+const GROUPS := [["Indoors", ["bed", "table", "roundtable", "chair", "stool", "bench", "counter", "bookshelf", "chest", "barrel", "crate", "altar"]],
 	["Outdoors", ["tent", "bedroll", "log", "cart", "tree", "fir", "bush"]],
 	["Castle", ["throne", "armor", "rack", "treasure", "cauldron", "globe", "telescope", "pillar"]],
 	["Town", ["well", "fountain", "stall", "signpost", "gravestone", "coffin", "cannon", "wheel"]],

@@ -112,7 +112,14 @@ static func top(x: Dictionary) -> float:
 # Where it stands, how it's turned and how big it is.
 static func stands(x: Dictionary) -> Transform3D:
 	var at := Things.at_of(x)
-	return Transform3D(Basis(Vector3.UP, -Things.turn_of(x)).scaled(Vector3.ONE * Things.big(x)), Vector3(at.x, 0.0, at.y))
+	var way := Basis(Vector3.UP, -Things.turn_of(x)).scaled(Vector3.ONE * Things.big(x))
+	var by := Vector3.ZERO
+	if Things.ALL[x.k].has("joins"):
+		# Two counters laid over each other, in a line or over a corner: a hair apart, or the faces they share would flicker.
+		# One turned stands a little higher; along a line each is a little to the side of the one before.
+		var along := fposmod(at.rotated(-Things.turn_of(x)).x * 0.618, 1.0)
+		by = way * Vector3(0.0, 0.012 * fposmod(rad_to_deg(Things.turn_of(x)), 180.0) / 180.0 + 0.003 * along, 0.012 * along)
+	return Transform3D(way, Vector3(at.x, 0.0, at.y) + by)
 
 static func model(x: Dictionary, look: String, shadow: bool, thin := false) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()

@@ -1416,7 +1416,7 @@ func _things_bar_show() -> void:
 			for k in g[1]:
 				row.add_child(pic.call(k))
 		body = _side_row(row, room, "PieceScroll")
-	elif room < one * 8 + 100 * K.S:
+	elif room < one * int(Things.GROUPS.map(func(g): return g[1].size()).max()) + 100 * K.S:
 		var gr := GridContainer.new()
 		gr.columns = clampi(int((room - 20 * K.S) / one), 3, 15)
 		gr.add_theme_constant_override("h_separation", int(4 * K.S))

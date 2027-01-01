@@ -12,7 +12,7 @@ const Net := preload("res://core/table_net.gd")
 const MP := preload("res://core/map_photo.gd")
 const K := preload("res://ui/kit.gd")
 const Furnish := preload("res://ui/map_furnish.gd")
-const ALL := 227
+const ALL := 231
 
 var ran := 0
 var failed := 0
@@ -331,7 +331,7 @@ func _art() -> void:
 			bad.append([k, b])
 		if absf(MapThings.picture(k).get_width() / MapThings.PX - s.x) > 0.01:
 			bad.append([k, MapThings.picture(k).get_size()])
-	ok("7. every kind has its picture, its icon and its model: one piece, in colour, on the floor, within its squares", bad.is_empty() and Things.ALL.size() == 37 and arts.size() == 43, bad)
+	ok("7. every kind has its picture, its icon and its model: one piece, in colour, on the floor, within its squares", bad.is_empty() and Things.ALL.size() == 41 and arts.size() == 47, bad)
 	var whole := arts.filter(func(a): return RenderingServer.mesh_get_surface(MapThings.mesh(a[1]).get_rid(), 0).get("lods", []).is_empty())
 	ok("7. each model has coarser ones for when it's small on the screen", whole.is_empty(), whole)
 	# A tree's shape comes from its id: every one of them turns up, and it's the same after a move and on the other screens.
@@ -355,6 +355,13 @@ func _art() -> void:
 		var lit := Things.lights({"things": [x]})
 		x["out"] = true
 		ok("7. %s: lit as a candle; put out, no light and its other model" % k, lit == [{"at": [4.5, 4.5], "k": "candle"}] and Things.lights({"things": [x]}).is_empty() and Things.art(x) == k + "-out" and Things.clean([x])[0].get("out", false), [lit, Things.art(x)])
+	# Counters laid over each other (a bar with a corner): their shared faces a hair apart, or they'd flicker.
+	var by := func(at: Vector2, turn: float) -> Vector3: return MapThings.stands(Things.make("counter", at, turn)).origin - Vector3(at.x, 0, at.y)
+	var corner := [0.0, 90.0, 180.0, 270.0].map(func(tn): return range(12).map(func(i): return by.call(Vector2(3 + i * 0.5, 4 + i), tn)))
+	ok("7. …at a bar's corner one counter's top is over the other's", corner[0].all(func(o): return corner[1].all(func(p): return p.y - o.y > 0.002)), corner)
+	ok("7. …along a bar each front is a hair from the next one's, and none more than that from where it's put", range(1, 7).all(func(d): return absf(corner[0][0].z - by.call(Vector2(3 + d * 0.5, 4), 0.0).z) > 0.0008) and corner.all(func(l): return l.all(func(o): return o.length() < 0.02)), corner[0])
+	ok("7. …a table stands just where it's put", MapThings.stands(Things.make("table", Vector2(4, 4))).origin == Vector3(4, 0, 4))
+	ok("7. …a counter is two squares long, end to end", is_equal_approx(MapThings.mesh("counter").get_aabb().size.x, 2.0) or absf(MapThings.mesh("counter").get_aabb().size.x - 2.0) < 0.005, MapThings.mesh("counter").get_aabb())
 	ok("7. …a campfire is a torch's, and looks the same put out", Things.lights({"things": [Things.make("campfire", Vector2(4, 4))]})[0].k == "torch" and Things.art(Things.make("campfire", Vector2(4, 4)).merged({"out": true})) == "campfire")
 
 func _on_the_map() -> void:
