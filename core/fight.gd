@@ -55,9 +55,9 @@ static func index_of(f: Dictionary, id: String) -> int:
 			return i
 	return -1
 
-# A monster's initiative bonus and Dex score, from its stat block (Dex modifier).
-static func monster_dex(art: String) -> int:
-	var ab = Monsters.stats(art).get("abilities", [])
+# A monster's Dexterity, from its token's stat block: of the year it was placed in, not the table's now.
+static func monster_dex(tk: Dictionary) -> int:
+	var ab = Monsters.of(tk).get("abilities", [])
 	return int(ab[1]) if ab is Array and ab.size() > 1 else 10
 
 static func mod(score: int) -> int:
@@ -67,7 +67,7 @@ static func mod(score: int) -> int:
 # (22)" for an Adult Red Dragon, whose Dexterity is +0; tools/srd_monsters.py); SRD 5.1: its Dexterity.
 static func monster_init(tk: Dictionary) -> int:
 	var st := Monsters.of(tk)
-	return int(st.init) if st.has("init") else mod(monster_dex(str(tk.get("art", ""))))
+	return int(st.init) if st.has("init") else mod(monster_dex(tk))
 
 # An entry for a token: a player's waits for their roll; a monster rolls at once. surp: surprised, by
 # this year's rule ("": it isn't); 2024's is disadvantage on this roll. kinds: the d20s already rolled
@@ -86,7 +86,7 @@ static func entry_for(tk: Dictionary, host_dev: String, surp := "", kinds = null
 		var two := [randi_range(1, 20), randi_range(1, 20)]
 		var kind := "%s/%s" % [str(e.art), str(tk.get("ed", ""))]
 		var bonus := monster_init(tk)
-		e.tie = monster_dex(str(e.art))
+		e.tie = monster_dex(tk)
 		if kinds is Dictionary and str(tk.get("npc", "")) == "":  # an NPC is somebody: their own roll
 			if kinds.has(ALL):
 				two = kinds[ALL]

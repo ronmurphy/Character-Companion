@@ -138,15 +138,15 @@ const POTIONS := {
 			"text": "Invisible for 1 hour. It ends early if you make an attack roll, deal damage, or cast a spell."}},
 	"Potion of Heroism": {"all": {"hours": 1, "temp": 10, "bless": true,
 		"text": "10 temporary hit points, and Bless for 1 hour (no concentration): a d4 added to your attack rolls and saving throws."}},
-	"Potion of Speed": {"2014": {"rounds": 10, "haste": true, "lethargy": true, "adv": [["save", "dex"]], "mods": [["bonus", "armor-class", 2], ["multiply", "speed-walking", 2]],
+	"Potion of Speed": {"2014": {"same": "Haste", "rounds": 10, "haste": true, "lethargy": true, "adv": [["save", "dex"]], "mods": [["bonus", "armor-class", 2], ["multiply", "speed-walking", 2]],
 			"text": "Haste for 1 minute (no concentration): +2 AC, advantage on Dexterity saves, double speed, and one more action each turn (one weapon attack, Dash, Disengage, Hide or Use an Object). When it ends, you can't move or act until after your next turn."},
-		"2024": {"rounds": 10, "haste": true, "adv": [["save", "dex"]], "mods": [["bonus", "armor-class", 2], ["multiply", "speed-walking", 2]],
+		"2024": {"same": "Haste", "rounds": 10, "haste": true, "adv": [["save", "dex"]], "mods": [["bonus", "armor-class", 2], ["multiply", "speed-walking", 2]],
 			"text": "Haste for 1 minute (no concentration): +2 AC, Advantage on Dexterity saves, double Speed, and one more action each turn (one weapon attack, Dash, Disengage, Hide or Utilize). No lethargy when it ends."}},
-	"Potion of Growth": {"2014": {"hours_dice": "1d4", "adv": [["check", "str"], ["save", "str"]], "weapon_dice": "1d4",
+	"Potion of Growth": {"2014": {"same": "Enlarge", "hours_dice": "1d4", "adv": [["check", "str"], ["save", "str"]], "weapon_dice": "1d4",
 			"text": "Enlarged for %s (no concentration): one size larger, advantage on Strength checks and saves, +1d4 damage with your weapons."},
-		"2024": {"hours": 0.17, "adv": [["check", "str"], ["save", "str"]], "weapon_dice": "1d4",
+		"2024": {"same": "Enlarge", "hours": 0.17, "adv": [["check", "str"], ["save", "str"]], "weapon_dice": "1d4",
 			"text": "Enlarged for 10 minutes (no concentration): one size larger, Advantage on Strength checks and saves, +1d4 damage with your weapons."}},
-	"Potion of Diminution": {"all": {"hours_dice": "1d4", "dis": [["check", "str"], ["save", "str"]], "weapon_dice": "-1d4",
+	"Potion of Diminution": {"all": {"same": "Reduce", "hours_dice": "1d4", "dis": [["check", "str"], ["save", "str"]], "weapon_dice": "-1d4",
 		"text": "Reduced for %s (no concentration): one size smaller, disadvantage on Strength checks and saves, and your weapons deal 1d4 less damage (at least 1)."}},
 	"Potion of Water Breathing": {"2014": {"hours": 1, "text": "You can breathe underwater for 1 hour."},
 		"2024": {"hours": 24, "text": "You can breathe underwater for 24 hours."}},
@@ -999,6 +999,12 @@ static func broken_by(ch: Dictionary, what: String) -> Array:
 
 # ---------- what they do while on ----------
 
+# A potion that gives a spell's effect ("same"), with that spell on them too: the same effect twice doesn't add up (both
+# years), so its numbers count once, the spell's, and the potion's again when the spell is over.
+static func _by_spell(ch: Dictionary, r: Dictionary) -> bool:
+	var s := str(entry_of(ch, r).get("same", "")) if str(r.get("kind", "")) == "potion" else ""
+	return s != "" and records(ch).any(func(x): return str(x.get("kind", "")) == "spell" and s in [str(x.get("name", "")), str(x.get("choose", ""))])
+
 # Their modifiers, as items' (core/engine.gd active_modifiers): speeds, senses, AC, resistances,
 # Strength set by a giant's potion. worn false: the spells, potions and steed on you only, not the
 # items switched on (a Wild Shape beast's numbers: whether it wears them is the DM's call, SRD 5.1
@@ -1016,6 +1022,8 @@ static func mods(ch: Dictionary, worn := true) -> Array:
 	for r in records(ch):
 		if str(r.get("kind", "")) == "switch" and not (worn and usable.has(str(r.get("id", "")))):
 			continue  # its item put away, unattuned or gone (or not asked for)
+		if _by_spell(ch, r):
+			continue
 		var e := entry_of(ch, r)
 		var rows: Array = (e.get("mods", []) as Array).duplicate()
 		if str(r.get("pick", "")) != "":
@@ -1119,7 +1127,7 @@ static func weapon_dice(ch: Dictionary) -> Array:
 	var out := []
 	for r in records(ch):
 		var d := str(entry_of(ch, r).get("weapon_dice", ""))
-		if d != "":
+		if d != "" and not _by_spell(ch, r):
 			out.append({"name": str(r.name), "dice": d})
 	return out
 

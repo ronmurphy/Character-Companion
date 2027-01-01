@@ -3534,6 +3534,8 @@ func _bonus_opts() -> Array:
 			# Every swing seen, none unarmed or with a monk weapon (core/table_net.gd swung), as the
 			# off-hand attack above. Flurry of Blows comes after any Attack action.
 			e.note = "Attack with an unarmed strike or a monk weapon first: this turn's swings weren't with one"
+		if e.has("hand_no") and str(e.note) != str(e.hand_no):
+			e.note = "%s. %s" % [e.hand_no, e.note]
 	return opts
 
 # 2024's Nick (core/mastery.gd): "When you make the extra attack of the Light property, you can make it as
@@ -4093,6 +4095,8 @@ func _offhand_list(e: Dictionary) -> void:
 		var x: Dictionary = a.duplicate()
 		x.name = str(a.name) + " (off-hand)"
 		x.damage = str(a.offhand)
+		if a.has("offhandNo"):
+			x["offNo"] = str(a.offhandNo)  # its roll says so too (ui/sheet.gd _hands_no)
 		x.erase("thrownDamage")  # the main hand's line, with its ability modifier
 		if a.has("offhandThrown"):
 			x["thrownDamage"] = str(a.offhandThrown)

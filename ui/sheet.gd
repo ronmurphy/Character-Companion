@@ -2344,6 +2344,8 @@ func _fist_switch() -> void:
 
 # What a Two-Handed weapon with a shield on means, in words ("" without): the shield is theirs to put away.
 static func _hands_no(a: Dictionary) -> String:
+	if a.has("offNo"):  # an off-hand attack (2014)
+		return "An off-hand attack needs that hand free, and your %s is in it: put it away first (Gear); its AC goes with it." % str(a.offNo)
 	return "" if not a.has("handsNo") else "%s needs both hands%s, and your %s is in one of them: put it away first (Gear); its AC goes with it." % [str(a.name),
 		" unless you're mounted" if str(a.get("notes", "")).contains("mounted") else "", str(a.handsNo)]
 
@@ -2811,7 +2813,7 @@ func _hit_roll(bonus: int, title := "Attack", a := {}) -> Array:
 	_help_spent(fx.get("help", {}))
 	_vex_spent(fx.get("vex", {}))
 	_mocked_spent()
-	if a.has("handsNo"):
+	if a.has("handsNo") or a.has("offNo"):
 		(r[3] as Array).append([_hands_no(a), t.danger])
 	if fx.get("strike", false):  # 2014's True Strike: that was the one, nothing's left to concentrate on
 		Play.end_concentration(ch)
@@ -2992,8 +2994,8 @@ func _target_fx(a := {}) -> Dictionary:
 			if not (tk is Dictionary) or not TargetPick._monster(tk) or (tk.has("hp") and int(tk.hp) <= 0) or TargetPick.gap(me, tk) > 1 or TargetPick.walled(walls, me, tk) or TargetPick._veiled(f, tk):
 				continue
 			var tc: Array = Fight.entry(net.fight, str(tk.get("id", ""))).get("conds", []).map(func(c): return str(c.get("n", "")) if c is Dictionary else str(c))
-			if tc.any(func(c): return c in Play.INCAPACITATING or c == "Blinded"):
-				continue
+			if tc.any(func(c): return c in Play.INCAPACITATING) or ("Blinded" in tc and not Sight.sees_unseen(Sight.of_tok(net, tk), int(net.grid_feet()), true)):
+				continue  # (one Blinded with blindsight sees you all the same)
 			if by_light and Sight.between(lit, f.toks, me, tk, {}, Sight.of_tok(net, tk), int(net.grid_feet())).not_seen != "":
 				continue  # it can't see you in the dark
 			dis.append("%s is within 5 ft of you (a ranged attack)" % (str(tk.get("name", "an enemy")) if not _sightless().call(tk) else "A creature you can't see"))

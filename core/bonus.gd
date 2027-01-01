@@ -182,6 +182,9 @@ static func options(ch: Dictionary, computed: Dictionary, potion := "") -> Array
 			"Two-Weapon Fighting: your modifier to damage too" if Effects.has_feature(ch, "Two-Weapon Fighting") else "no ability modifier to its damage"), "offhand", {})
 		e.btns = ["Attack ›"]
 		e.weapons = light
+		if light[0].has("offhandNo"):
+			e["hand_no"] = "Your %s is in your other hand: put it away first (Gear)" % str(light[0].offhandNo)
+			e.note = e.hand_no
 		out.append(e)
 	# A weapon that attacks with the bonus action, whatever the action was: "one attack with it as a bonus action on each
 	# of your turns" (Scimitar of Speed); a Dancing Sword flies up to 30 ft and attacks something within 5 ft of itself.

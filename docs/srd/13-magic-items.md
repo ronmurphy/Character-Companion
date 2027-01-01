@@ -97,7 +97,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Berserker Axe: + 1, a hit point a level | p. 211 | p. 213 | Both years (2014's three axes were missing) | item_rules, magic_items | **fixed** |
 | … the curse: disadvantage with other weapons, DC 15 or berserk | p. 211 | p. 213 | Text |  | **missing**: No disadvantage on attacks with other weapons, and no DC 15 Wisdom save, asked when another creature damages you, or you go berserk. [M · rare · cursed items] |
 | Boots of Elvenkind | p. 212 | p. 213 | Advantage on Stealth | item_rules | right |
-| Boots of Levitation | p. 212 | p. 213 | Levitate on you, at will | item_play, item_powers: nobody else is asked for a save (2027-01-01) | **fixed** |
+| Boots of Levitation | p. 212 | p. 213 | Levitate on you, at will: nobody else is asked for a save (2027-01-01) | item_play, item_powers | **fixed** |
 | Boots of Speed | p. 212 | p. 214 | Speed doubled, opportunity attacks; its 10 minutes counted by the fight's rounds and the DM's clock (`core/item_play.gd` in_all) | item_play, magic_items | **fixed** |
 | Boots of Striding and Springing | p. 212 | p. 214 | Speed 30, never slowed; the jump with the sheet's speeds (`core/play.gd jumps`) | item_rules, moves | right |
 | Boots of the Winterlands | p. 212 | p. 214 | Cold resistance; ice is the DM's | item_rules | right |
@@ -113,12 +113,12 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Chime of Opening | p. 213 | p. 215 | Ten uses; 2024 casts Knock | item_play | right |
 | Circlet of Blasting | p. 214 | p. 215 | Scorching Ray, + 5, once a dawn; only while worn | item_play, magic_items | right |
 | Cloak of Arachnida | p. 214 | p. 215 | Resistance, climb, Web DC 13 once a dawn | item_play | right |
-| Cloak of Displacement | p. 214 | p. 215 | Disadvantage, off after damage. 2014 off while incapacitated or unable to move; 2024 at Speed 0 only, Haste's end too (`core/item_rules.gd against_you`) | layer, items_small | **fixed** |
+| Cloak of Displacement | p. 214 | p. 215 | Disadvantage, off after damage. 2014 off while incapacitated or unable to move; 2024 at Speed 0 only, Haste's end too (`core/item_rules.gd against_you`). Back when the fight is over, as the next one starts, or when the hit is undone (2027-01-01) | layer, items_small, duet31_fight | **fixed** |
 | Cloak of Elvenkind: Stealth | p. 214 | p. 215 | Yes | item_rules | right |
 | … disadvantage to see you | p. 214 | p. 215 | Text | | at the table |
 | Cloak of Invisibility: a charge, an hour | | p. 215 | `SWITCHES`; it was missing from the list | magic_items | **fixed** |
 | Cloak of Protection | p. 214 | p. 216 | + 1 AC and saves | item_rules | right |
-| Cloak of the Bat | p. 214 | p. 216 | Stealth, fly 40, Polymorph once a dawn | item_play, item_powers: nobody else is asked for a save (2027-01-01) | **fixed** |
+| Cloak of the Bat | p. 214 | p. 216 | Stealth, fly 40, Polymorph once a dawn: nobody else is asked for a save (2027-01-01) | item_play, item_powers | **fixed** |
 | Cloak of the Manta Ray | p. 214 | p. 216 | Swim 60 | item_rules | right |
 | Crystal Balls, all four | p. 214–215 | p. 216 | Scrying, Detect Thoughts, Suggestion, DC 17 | item_play | right |
 | Cube of Force | p. 215 | p. 216 | 2024: its six spells and charges. 2014: its card's Use takes the face's 1 to 5 charges; the barrier, and what drains more, is text | item_play, magic_items | **partly**: 2014: only the charges are taken: which face is up and what it keeps out for the minute isn't kept or shown, nor the extra charges some spells drain. [M · rare] |
@@ -242,7 +242,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Potion of Gaseous Form: an hour; resistance, advantage on STR, DEX, CON saves | p. 234 | p. 235 | `POTIONS` | | right, no check |
 | Potion of Gaseous Form: only a flying speed of 10 ft; no attacks, no spells | p. 234 | p. 235 | `core/item_play.gd cloud`: fly 10 ft and no other speed, attacks off, no spells, over at 0 hit points (the spell the same); handling objects is the player's word | dec30_rules | **fixed** |
 | Potion of Giant Strength: 21, 23, 23, 25, 27, 29; an hour; nothing if yours is as high | p. 234 | p. 235 | `core/item_play.gd GIANTS`, `core/engine.gd _scores` | item_play | right |
-| Potion of Growth: Enlarge; 2014 1d4 hours, 2024 10 minutes; + 1d4 damage | p. 234 | p. 235 | `POTIONS` | item_play | right |
+| Potion of Growth: Enlarge; 2014 1d4 hours, 2024 10 minutes; + 1d4 damage | p. 234 | p. 235 | `POTIONS`; with Enlarge on too, one d4 (`_by_spell`, 2027-01-01) | item_play, duet31_sheet | **fixed** |
 | Potion of Healing: 2d4 + 2, 4d4 + 4, 8d4 + 8, 10d4 + 20 | p. 234 | p. 236 | `core/srd_items.gd USES` | item_play | right |
 | Potion of Heroism: 10 temporary hit points and Bless, an hour | p. 234 | p. 236 | `POTIONS` | item_play | right |
 | Potion of Heroism: the temporary hit points "last for 1 hour" | p. 234 | p. 236 | `core/item_play.gd`: what's left of them goes when the hour does. Others you got since stay | magic_items | **fixed** |
@@ -252,7 +252,7 @@ that starts with "…" goes on with the item above it. `SWITCHES` and `POTIONS` 
 | Potion of Mind Reading: Detect Thoughts, DC 13 (2024 10 minutes) | p. 234 | p. 236 | `POTIONS`: its time and words | | right, no check |
 | Potion of Poison: 2014 3d6, CON DC 13 or Poisoned, 3d6 a turn; 2024 4d6, CON DC 13 or Poisoned an hour | p. 234 | p. 236 | `core/srd_items.gd USES`: the damage to you, and the save as any the DM calls. 2014's 3d6 each turn after is words | item_powers | **fixed** |
 | Potion of Resistance: one of ten types, an hour; the DM's pick or a d10 | p. 235 | p. 236 | `POTIONS`, `ui/sheet.gd drink_item` | item_play, item_rules | right |
-| Potion of Speed: Haste, a minute; 2014 its lethargy, 2024 none | p. 235 | p. 236 | `POTIONS`, `LETHARGY` | item_play | right |
+| Potion of Speed: Haste, a minute; 2014 its lethargy, 2024 none | p. 235 | p. 236 | `POTIONS`, `LETHARGY`; with Haste on too, +2 AC once (`_by_spell`, 2027-01-01) | item_play, duet31_sheet | **fixed** |
 | Potion of Vitality: no Exhaustion, no Poisoned; Hit Dice give their most for 24 hours |  | p. 236 | Drunk, it ends Poisoned and all Exhaustion, and Hit Dice give their most for 24 hours (`core/play.gd hit_dice_hp`) | items_small | **fixed** |
 | Potion of Water Breathing: 2014 an hour, 2024 24 hours | p. 235 | p. 236 | 2024: a long rest leaves it, a second one ends it | magic_items | **fixed** |
 | Potions: drinking one | |  | `core/bonus.gd options`, `core/gear_use.gd turn_of`, or the DM's rule | item_play | right |

@@ -1,6 +1,6 @@
 # Claude Duet's list of 2026-12-31, the fight's part: Shield counts the cover, no answer to a hit that did nothing, what a
 # monster's spell leaves when a phone is asked and by the DM's own "Failed", an outlined creature isn't invisible, whose
-# cover counts, and small ones of the rules. And his list of 2027-01-01: acid that comes once more, a burst through flames. With tests/monster_zones_check.gd's table and helpers.
+# cover counts, and small ones of the rules. And his list of 2027-01-01: acid that comes once more, a burst through flames, blindsight, whose year an initiative is of, a hurt Cloak of Displacement, a shield in the off hand. With tests/monster_zones_check.gd's table and helpers.
 # Through tests/all.sh (duet31_fight): its own settings. -- OUT_DIR
 extends "res://tests/monster_zones_check.gd"
 
@@ -11,9 +11,10 @@ const Opp := preload("res://core/opp.gd")
 const Gifts := preload("res://core/gifts.gd")
 const SpellList := preload("res://core/spell_list.gd")
 const SrdSpells := preload("res://core/srd_spells.gd")
+const ItemRules := preload("res://core/item_rules.gd")
 const LevelUp := preload("res://core/level_up.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
-const DUETS := 72
+const DUETS := 104
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -37,6 +38,10 @@ func _run() -> void:
 	await _still()
 	await _acid_once()
 	await _burst_by_fire()
+	await _blindsight()
+	_own_year()
+	await _cloak()
+	await _off_hand()
 	if ran != DUETS:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or DUETS is old)" % [ran, DUETS])
 		failed += 1
@@ -357,3 +362,136 @@ func _burst_by_fire() -> void:
 			e = x
 	ok("…Holt's save has no cover from the flames", e.size() > 0 and str(e.get("save_ab", "")) == "dex" and int(e.get("cover", 0)) == 0, e)
 	await _dm_done()
+
+# ---------- 2027-01-01, M3 and J2: blindsight sees what leaves, Blinded or not, and an invisible one ----------
+
+func _blindsight() -> void:
+	for y in ["2014", "2024"]:
+		await _hero_on(y, ["b1", "Giant Bat", "giant-bat"])
+		net.fight.list.append({"id": "g2", "name": "Grik", "dev": "", "art": "goblin", "init": 4, "d": 4, "tie": 10, "conds": []})
+		var toks: Array = me.maps[0].tokens
+		var able := func() -> Array: return Opp.able(net, me.maps[0], toks[0], {"mine": true}).map(func(k): return str(toks[k].id)).filter(func(id): return id in ["b1", "g2"])
+		ok(y + ": a giant bat and a goblin may both strike as you walk off", able.call() == ["b1", "g2"], able.call())
+		for id in ["b1", "g2"]:
+			Fight.set_cond(net.fight, id, "Blinded", true)
+		ok("…both Blinded: only the bat, by its blindsight", able.call() == ["b1"], able.call())
+		if y == "2014":
+			Fight.set_cond(net.fight, "b1", "Deafened", true)
+			ok("…Deafened too, 2014's bat hears nothing to go by", able.call() == [], able.call())
+			Fight.set_cond(net.fight, "b1", "Deafened", false)
+		for id in ["b1", "g2"]:
+			Fight.set_cond(net.fight, id, "Blinded", false)
+		Fight.set_cond(net.fight, "eri", "Invisible", true)
+		ok("…you're Invisible: only the bat again", able.call() == ["b1"], able.call())
+		await _player_done()
+	# The DM's card: a bow beside a Blinded enemy, who has blindsight or hasn't.
+	for sees in [false, true]:
+		await _vs_holt("m", "drow", "2014")
+		_tok("m").target = "far"
+		mv.current().tokens.append({"id": "far", "name": "Far", "owner": "dev3", "c": 25, "r": 20})
+		mv.current().tokens.filter(func(x): return x.id == "holt")[0].c = 21
+		if sees:
+			net.sheets["dev2"].modifiers.append({"type": "set-base", "subType": "blindsight", "value": 30})
+		Fight.set_cond(net.fight, "holt", "Blinded", true)
+		var st := Monsters.of(_tok("m"))
+		if sees:
+			net.fight.cur = "m"
+			var asked := func() -> Array: return Opp.able(net, mv.current(), _tok("m"), {"mon": true}).map(func(k): return str(mv.current().tokens[k].id))
+			ok("…the drow walks off: he may strike", "holt" in asked.call(), asked.call())
+			ok("…and the map's stripes don't work that out at every redraw", mv.risk_zones(mv._tokens(), {}).size() == 0, mv.risk_zones(mv._tokens(), {}).size())
+			Fight.set_cond(net.fight, "holt", "Blinded", false)
+			ok("…(with his eyes open there are stripes round him)", mv.risk_zones(mv._tokens(), {}).size() == 1, mv.risk_zones(mv._tokens(), {}).size())
+			Fight.set_cond(net.fight, "holt", "Blinded", true)
+		var bow: Dictionary = st.actions.filter(func(x): return x.has("hit") and str(x.get("desc", "")).begins_with("Ranged"))[0]
+		var r: Dictionary = DmCard.adv_rules(mv, _tok("m"), st, bow)
+		ok("a drow's crossbow beside a Blinded Holt: %s" % ("disadvantage, he has blindsight" if sees else "nothing against it"), int(r.get("mode", 9)) == (-1 if sees else 0), r)
+		await _dm_done()
+
+# ---------- 2027-01-01, M10: a 2014 creature at a table that plays 2024 by now ----------
+
+func _own_year() -> void:
+	var Ed = load("res://core/edition.gd")
+	var was: String = Ed.lock
+	Ed.lock = "2024"
+	for x in [["2014", 0, 10], ["2024", 1, 12]]:
+		var e := Fight.entry_for({"id": "b", "name": "Bear", "art": "brown-bear", "ed": x[0]}, "")
+		ok("%s's brown bear, its own year's initiative: %+d" % [x[0], x[1]], int(e.get("mod", 9)) == x[1] and int(e.tie) == x[2], e)
+	Ed.lock = was
+
+# ---------- 2027-01-01, 6: a Cloak of Displacement, "until the start of your next turn" ----------
+
+func _cloak() -> void:
+	await _hero_on("2014")
+	me.items.append({"id": "cd", "name": "Cloak of Displacement", "equipped": true, "attuned": true, "requiresAttunement": true, "quantity": 1})
+	var on := func() -> bool: return ItemRules.against_you(me, false, [], "Eri").dis.any(func(s): return str(s).contains("Cloak of Displacement"))
+	var hit := func(id: String) -> void: net.take_hit({"id": id, "from": "Wolf", "attack": "Bite", "dmg": 3, "type": "piercing"})
+	ok("a Cloak of Displacement, unhurt: it works", on.call())
+	hit.call("c1")
+	hit.call("c2")
+	ok("…hurt twice: it doesn't", not on.call())
+	net._fix_hp("c1", -1, "")
+	ok("…one of them undone: still not", not on.call())
+	net._fix_hp("c2", 3, "Stone's Endurance", {"off": 3})
+	ok("…nothing left of the other either: it works again", on.call(), me.state)
+	hit.call("c3")
+	net._my_fight_over(net.fight)
+	ok("…hurt by a fight's last blow: it works once the fight is over", on.call(), me.state)
+	var f: Dictionary = net.fight
+	net.fight = {}
+	hit.call("c4")
+	ok("…hurt by a trap, out of a fight: it doesn't", not on.call())
+	net.fight = f
+	net.fight.id = "the-next"
+	net._init_turns()
+	ok("…and then a fight starts: it works", on.call(), me.state)
+	me.state["initFor"] = "another"  # its initiative comes late
+	hit.call("c5")
+	net._init_turns()
+	ok("…hurt in that fight before your initiative: not till your turn", not on.call(), me.state)
+	net._cloak_by = []  # the app started again
+	hit.call("c6")
+	net._fix_hp("c6", -1, "")
+	ok("…the app started again, hurt once more and that undone: the first still stands", not on.call(), me.state)
+	await _player_done()
+
+# ---------- 2027-01-01, 8: 2014's "a different light melee weapon that you're holding in the other hand" ----------
+
+func _off_hand() -> void:
+	for x in [["2014", true], ["2014", false], ["2024", true]]:
+		await _hero_on(x[0])
+		var axe: Dictionary = load("res://core/srd_items.gd").find("Handaxe", x[0])
+		axe.merge({"equipped": true, "quantity": 2}, true)
+		Play.add_item(me, axe)
+		if x[1]:
+			var sd: Dictionary = load("res://core/srd_items.gd").find("Shield", x[0])
+			sd["equipped"] = true
+			Play.add_item(me, sd)
+		me.maps[0].tokens[0].target = "w1"
+		net.role = "guest"  # what goes out to the DM's device is read
+		net._dm = "dmdev"
+		_my_turn()
+		var said: bool = x[0] == "2014" and x[1]
+		var row := func() -> Dictionary: return ui._bonus_opts().filter(func(e): return str(e.kind) == "offhand")[0]
+		ok("%s, two handaxes%s: the off-hand attack is there%s" % [x[0], " and a shield on" if x[1] else "", ", and says the shield is in that hand" if said else ", with nothing about a shield"],
+			str(row.call().note).contains("Shield is in your other hand") == said and row.call().ok != false, row.call())
+		net.turn_use("attack")
+		sent(net)
+		var r := []
+		ui._offhand_list(row.call())
+		await _frames()
+		var chip: Control = null
+		for l in ui.get_parent().find_children("*", "Label", true, false):
+			if str(l.text).begins_with("Handaxe · ") or str(l.text).contains("Handaxe · +"):
+				chip = l
+		ok("…its button can be tapped", chip != null)
+		if chip != null:
+			tap(_up(chip))
+		var till := Time.get_ticks_msec() + 20000  # by the clock: the dice take their time on a busy laptop
+		while Time.get_ticks_msec() < till:
+			await process_frame
+			r += attacks_in(sent(net))
+			if r.size():
+				break
+		var l: String = str(r)
+		ok("…the roll %s" % ("says so too" if said else "says nothing of it"), l.contains("off-hand") and l.contains("An off-hand attack needs that hand free, and your Shield is in it") == said, l.left(600))
+		await _player_done()

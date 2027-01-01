@@ -29,6 +29,8 @@ Look here before reporting or changing one of these. A choice stands until the o
   Evocation there needs a spell on the wizard's list. An item's own power (no spell) gets nothing.
 - **A 2014 spell scroll inside a Silence** (2026-12-30) works: it needs none of the spell's components. 2024's needs its words, and is refused
   before its check, so it isn't lost.
+- **Blindsight counts as seeing** (2027-01-01), both years, as far as it reaches: a Blinded creature with it still strikes at whoever leaves
+  its reach, and still spoils a ranged attack beside it. Its own attacks keep Blinded's disadvantage.
 
 ## Our own reading, not the owner's choice yet
 
@@ -407,6 +409,10 @@ Look here before reporting or changing one of these. A choice stands until the o
   fall, nor does one held up by the Fly spell (2014: "held aloft by magic"; 2024's says it can hover).
 - **Invisible against Blindsight or Truesight**: no edge either way within that sense's range. The player's own roll says
   "It sees you", never which sense or how far: the one d20 would show it anyway (as with hiding).
+- **A potion that gives a spell's effect, with that spell on too** (Speed and Haste, Growth and Enlarge): the numbers count once, both
+  years. The books say it of the same spell cast twice; "you gain the effect of the haste spell" is read as that.
+- **An off-hand attack with a shield on**, 2014: a word on its line and under the roll, never a refusal.
+- **A Cloak of Displacement hurt out of a fight**, or by a fight's last blow, works again as the next fight starts: there are no turns to wait for.
 - **Keen senses** (Keen Smell and its kin) count on every Perception check of that creature, with the trait's name; Keen
   Sight not while Blinded. Which sense a check goes by is the DM's to say.
 - **Worn, or taken out as you cast**: a ring, circlet, cape, cloak, helm, boots and the like cast only while worn. A wand,

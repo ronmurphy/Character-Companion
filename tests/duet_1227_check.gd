@@ -13,7 +13,7 @@ const ItemRules := preload("res://core/item_rules.gd")
 const ItemSpells := preload("res://core/item_spells.gd")
 const Walls := preload("res://core/walls.gd")
 const LevelUp := preload("res://core/level_up.gd")
-const THESE := 128
+const THESE := 130
 
 func _run() -> void:
 	await _crush()
@@ -160,7 +160,9 @@ func _found() -> void:
 		Hide.stop(net.ch)
 		Play.set_condition(net.ch, "Invisible", true)
 		Fight.set_cond(net.fight, "eri", "Invisible", true)
-		ok("…really invisible: none of them", who.call().is_empty(), who.call())
+		# (Its blindsight counts as seeing: the owner, 2027-01-01. The map's stripes don't show which monster has it.)
+		ok("…really invisible: only the dragon, by its blindsight", who.call() == ["g2"], who.call())
+		ok("…and the stripes show none of them", Opp.able(net, net.ch.maps[0], toks[0], {"mine": true, "hid": Hide.total(net.ch), "stripes": true}).is_empty())
 
 # ---------- 7: a Web's save for one held by something else ----------
 

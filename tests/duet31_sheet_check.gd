@@ -1,11 +1,11 @@
 # Claude Duet's list of 2026-12-31, the player's sheet: a Transmuted wall's damage on the map, what a dragonborn's breath
 # ends, a Spiritual Weapon while you're a misty cloud, where 2024's Daylight goes, your own attacks while a Faerie Fire
-# outlines you, and standing up at a speed of 0. And his list of 2027-01-01: what an opportunity attack is made with. With tests/spells_three_check.gd's table and helpers.
+# outlines you, and standing up at a speed of 0. And his list of 2027-01-01: what an opportunity attack is made with, a bow beside a Blinded bat, a potion and its spell together. With tests/spells_three_check.gd's table and helpers.
 # Through tests/all.sh (duet31_sheet): its own settings. -- OUT_DIR
 extends "res://tests/spells_three_check.gd"
 
 const AREA := {"origin": Vector2(6, 5), "area": {"shape": "cone", "size": 15, "at": Vector2(6, 5), "dir": Vector2(1, 0)}, "monsters": [{"id": "g1", "name": "Goblin", "art": "goblin", "c": 6, "r": 5}], "allies": [], "safe": {}}
-const DUETS := 27
+const DUETS := 45
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -30,6 +30,8 @@ func _run() -> void:
 	await _own_attacks()
 	await _stand_up()
 	await _up_close()
+	await _by_a_bat()
+	_potion_and_spell()
 	if ran != DUETS:
 		print("FAIL %d checks ran, not %d: one crashed on the way (or DUETS is old)" % [ran, DUETS])
 		failed += 1
@@ -205,3 +207,42 @@ func _up_close() -> void:
 	for x in [[{"kind": "weapon", "beast": "Giant Octopus", "notes": "Reach 15 ft"}, true], [{"kind": "weapon", "beast": "Giant Ape", "notes": "Range (50/100)"}, false],
 		[{"kind": "weapon", "ranged": true, "notes": "Martial, Thrown, Range (5/15)"}, false], [{"kind": "spell", "notes": ""}, false]]:
 		ok("an opportunity attack with %s: %s" % [x[0].get("beast", "a Net" if x[0].kind == "weapon" else "a spell"), "yes" if x[1] else "no"], OppCard._up_close(x[0]) == x[1], x)
+
+# ---------- 2027-01-01, M3 and J2: "within 5 feet of an enemy who can see you" ----------
+
+func _by_a_bat() -> void:
+	for y in ["2014", "2024"]:
+		var sh = await sheet(hero("Fighter", 5, [], y))
+		var toks: Array = net.ch.maps[0].tokens
+		toks[2].c = 12  # the other goblins are off
+		toks[3].c = 13
+		toks[0].target = "g3"
+		for x in [["giant-bat", true], ["goblin", false]]:
+			toks[1].merge({"art": x[0], "ed": y}, true)
+			Fight.set_cond(net.fight, "g1", "Blinded", false)
+			var near := func() -> bool: return str(sh._target_fx({"name": "Longbow", "kind": "weapon", "ranged": true, "notes": "Range (150/600)", "readied": true}).get("dis", [])).contains("is within 5 ft of you")
+			ok("%s: a bow beside a %s: disadvantage" % [y, x[0]], near.call())
+			Fight.set_cond(net.fight, "g1", "Blinded", true)
+			ok("…Blinded: %s" % ("still, by its blindsight" if x[1] else "none"), near.call() == x[1])
+		await bye(sh)
+
+# ---------- 2027-01-01, 3: "the effects of the same spell cast multiple times don't combine" ----------
+
+func _potion_and_spell() -> void:
+	for y in ["2014", "2024"]:
+		var c := hero("Fighter", 5, [], y)
+		var ac := func() -> int: return int(Rules.compute(c).armorClass.total)
+		var dice := func() -> Array: return ItemPlay.weapon_dice(c).map(func(w): return str(w.dice))
+		var was: int = ac.call()
+		ItemPlay.drink(c, {"id": "p1", "name": "Potion of Speed"})
+		ok(y + ": a Potion of Speed, +2 AC", ac.call() == was + 2, ac.call() - was)
+		ItemPlay.add_spell(c, {"name": "Haste", "from": "dev2", "by": "Wiz"})
+		ok("…Haste on top of it: still +2", ac.call() == was + 2, ac.call() - was)
+		ItemPlay._put(c, ItemPlay.all_on(c).filter(func(r): return str(r.kind) != "spell"))
+		ok("…Haste over: the potion's +2 is left", ac.call() == was + 2, ac.call() - was)
+		ItemPlay.drink(c, {"id": "p2", "name": "Potion of Growth"})
+		ItemPlay.add_spell(c, {"name": "Enlarge/Reduce", "choose": "Enlarge", "from": "dev2", "by": "Wiz"})
+		ok("…a Potion of Growth and Enlarge: one d4 more", dice.call() == ["1d4"] and ItemPlay.grown(c) == 1, dice.call())
+		ItemPlay._put(c, ItemPlay.all_on(c).filter(func(r): return str(r.kind) != "spell"))
+		ItemPlay.add_spell(c, {"name": "Enlarge/Reduce", "choose": "Reduce", "from": "dev2", "by": "Wiz"})
+		ok("…Growth and Reduce: a d4 more and a d4 less", dice.call().size() == 2 and ItemPlay.grown(c) == 0, dice.call())

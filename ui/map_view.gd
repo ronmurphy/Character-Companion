@@ -2606,6 +2606,7 @@ func risk_zones(toks: Array, bench: Dictionary) -> Array:
 	var key := [walls.hash()]
 	var foes := []
 	var how := _opp_how(toks[me_i], players)
+	how["stripes"] = true
 	if not _dm_here():
 		how["hid"] = 0  # hidden, 2014: stripes gone from round a monster told its player that it hasn't noticed them; the question keeps the rule
 	for k in Opp.able(net, current(), toks[me_i], how):

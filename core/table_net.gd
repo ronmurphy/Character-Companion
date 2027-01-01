@@ -4790,7 +4790,9 @@ func take_hit(h: Dictionary) -> void:
 		h["cond_also"] = str(rec.cond_also)
 		note = (note + "; " if note != "" else "") + zeroed
 	if dmg > 0:
-		st["displacedOff"] = true  # a Cloak of Displacement stops until the start of your next turn (my_turn)
+		# ("?": one from before the app was started again, which no Undo finds.)
+		_cloak_by = ((_cloak_by if _cloak_by.size() else ["?"]) if st.get("displacedOff", false) == true else []) + [str(rec.id)]
+		st["displacedOff"] = true  # a Cloak of Displacement stops until the start of your next turn (my_turn), or the fight's end
 		if not lost:
 			wake_me(dmg, str(h.get("id", "")))
 	# A failed save that tires (ui/save_call.gd): after the damage, as 2014's level 4 halves the maximum.
@@ -4971,6 +4973,14 @@ func _cond_ended(spell: String, from: String) -> void:
 	for n in _cond_by:
 		_cond_by[n] = (_cond_by[n] as Array).filter(func(x): return not (x.spell == spell and x.from == from))
 
+# A hit that stopped a Cloak of Displacement did no damage after all: it works again, unless another one stands.
+var _cloak_by := []  # the hits since it stopped
+func _cloak_back(rec: Dictionary) -> void:
+	if str(rec.get("id", "")) in _cloak_by:
+		_cloak_by.erase(str(rec.id))
+		if _cloak_by.is_empty():
+			load("res://core/play.gd")._state(ch).erase("displacedOff")
+
 # The DM took a hit back, all of it (back < 0) or some (_fix_part).
 func _fix_hp(id: String, back: int, why: String, how := {}) -> void:
 	var rec: Dictionary = _hits.get(id, {})
@@ -4983,6 +4993,7 @@ func _fix_hp(id: String, back: int, why: String, how := {}) -> void:
 	if rec.get("undone", false) == true:
 		return
 	rec["undone"] = true  # nothing more to give back of it (30 HP, hit for 12, undone, "Give back 6": 24; 2026-12-26)
+	_cloak_back(rec)
 	var Play = load("res://core/play.gd")
 	if not U.dg(rec, "image").is_empty():  # Mirror Image's duplicate it took
 		load("res://core/item_play.gd").images_put(ch, rec.image, int(rec.image.get("left", 0)) + 1)
@@ -5136,6 +5147,8 @@ func _fix_part(id: String, rec: Dictionary, back: int, why: String, how: Diction
 		var most: int = int(low[0].n) * left / was if rec.get("drain") == null or str(rec.drain) == "" else (0 if sum <= 0 else int(each.get(str(rec.drain).capitalize(), 0)) * left / sum)
 		if Play.hp_uncut(ch, _cut_ids(id), most) > 0:
 			said.append("your hit point maximum is %d" % int(Play.hit_state(ch).max))
+	if left <= 0:
+		_cloak_back(rec)
 	if left <= 0 and rec.get("fall", false) == true and _conds_back(id, rec).size():  # "unless it avoids taking damage from the fall"
 		said.append("you're not prone")
 	said.append_array(_again_from(id))
@@ -5279,6 +5292,8 @@ func _my_fight_over(was: Dictionary) -> void:
 		_don_late()  # (the DM took them out of it: their armor waited all the same)
 		return  # another room's fight (the party split): nothing of this player's ends with it
 	var Play = load("res://core/play.gd")
+	if Play._state(ch).erase("displacedOff"):  # no turn comes any more: a Cloak of Displacement works again
+		_saved()
 	var conc: String = Play.concentration(ch)
 	var gone := false
 	if conc != "":
@@ -9438,6 +9453,8 @@ func _init_turns() -> void:
 	if str(st.get("initFor", "")) == id:
 		return
 	st["initFor"] = id
+	if not _cloak_by.any(func(k): return str(U.dg(_hits, k).get("f", "")) == id):
+		st.erase("displacedOff")  # hurt before this fight (a trap), not in it: a Cloak of Displacement works again
 	var said: Array = Play.at_initiative(ch)
 	_saved()
 	if not load("res://core/class_play.gd").metabolism(ch).is_empty():

@@ -1046,6 +1046,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 			# one row: Shillelagh is on one, so the other hand's is plain.
 			var odie := str(U.orv(w.get("damage"), "")) if hands == 2 or (sw.size() and int(atk.qty) > 1) else die
 			atk["offhand"] = odie + (U.signed(off) if off != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
+			if shield_held and not Edition.is_2024(ch):
+				atk["offhandNo"] = str(shield.name)  # 2014: "holding in the other hand", said as handsNo is
 			if atk.has("thrownDamage"):  # thrown off-hand (ui/turn_ui.gd _offhand_list): without 2014's Rage too
 				atk["offhandThrown"] = odie + (U.signed(off - rage_off) if off - rage_off != 0 else "") + " " + str(U.orv(w.get("damageType"), ""))
 		attacks.append(atk)

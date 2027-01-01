@@ -10,7 +10,7 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | Rounds and turns | p. 90 | p. 13 | `core/fight.gd` | unit | right |
-| Initiative: a DEX check, one roll for identical creatures; 2024 stat blocks have their own bonus | p. 90 | p. 13 | `core/fight.gd entry_for, monster_init` | unit | right |
+| Initiative: a DEX check, one roll for identical creatures; 2024 stat blocks have their own bonus | p. 90 | p. 13 | `core/fight.gd entry_for, monster_init`: by the year the creature was placed in (2027-01-01) | unit, duet31_fight | **fixed** |
 | Ties: the DM or the players decide | p. 90 | p. 13 | By Dexterity, a player's own from their sheet (it counted as 10; `core/table_net.gd _init_dex`, `core/fight.gd set_init`); the DM can move entries | surprise | **fixed** |
 | Surprise: 2014 no move, action or reaction on the first turn; 2024 disadvantage on initiative | p. 90 | p. 13 | `core/fight.gd` | surprise | right |
 | One action and one bonus action, on your turn | p. 90 | p. 14 | `core/table_net.gd act_block` | turn_lock | right |
@@ -52,11 +52,11 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 | Natural 20 hits and is critical, natural 1 misses | p. 94 | p. 16 | `core/attack_mode.gd` | unit | right |
 | Long range: disadvantage; past it, no attack | p. 95 | p. 15 | `core/attack_mode.gd`, `ui/dm_card.gd adv_rules` | unit | right |
 | A monster's single range ("range 120 ft."): no attack past it | p. 95 | p. 15 | A word on the attack's row when the target is past it (`ui/dm_card.gd adv_rules`); Roll still works, the DM decides | monster_magic | **fixed** |
-| Ranged with an enemy within 5 ft that sees you and isn't Incapacitated: disadvantage | p. 95 | p. 15 | `ui/dm_card.gd adv_rules`, `ui/sheet.gd _target_fx`: not one that is Stunned, Blinded or otherwise can't see or act. An NPC counts by its mood on the DM's card; on the player's, which isn't told it, once it goes for one of the party | checks_combat, duet_monsters | **fixed** |
+| Ranged with an enemy within 5 ft that sees you and isn't Incapacitated: disadvantage | p. 95 | p. 15 | `ui/dm_card.gd adv_rules`, `ui/sheet.gd _target_fx`: not one that is Stunned, Blinded or otherwise can't see or act, but for one with blindsight (2027-01-01). An NPC counts by its mood on the DM's card; on the player's, which isn't told it, once it goes for one of the party | checks_combat, duet_monsters, duet31_sheet, duet31_fight | **fixed** |
 | Opportunity attacks: what sets one off (leaving reach, seen, not Disengage, teleport or forced) | p. 95 | p. 15 | `core/opp.gd`. In the dark of the DM's map (`in_dark`): a player who doesn't see the creature leave isn't asked; for a player's walk the DM's device answers for a creature that doesn't see them, and the player's stripes stay round every one. A steed nobody rides has one of its own: its player's phone asks (`loose`, `ui/opp_card.gd _its_steed`) | move, srd_1228_table, duet30_char | **fixed** |
 | A monster's opportunity attack: advantage, cover, effects | p. 95 | p. 15 | `ui/opp_card.gd`: worked out from the monster's own token | checks_combat | **fixed** |
 | A player's opportunity attack: the target's conditions | p. 95 | p. 15 | `ui/sheet.gd _target_fx`: counted off your turn too | checks_combat | **fixed** |
-| Two light weapons: the bonus attack, no modifier unless negative | p. 95 | glossary | `core/engine.gd`, `core/bonus.gd` | bonus, bonus_ui | right |
+| Two light weapons: the bonus attack, no modifier unless negative | p. 95 | glossary | `core/engine.gd`, `core/bonus.gd`; 2014, a shield in that hand: said on its line and under the roll, never refused (2027-01-01) | bonus, bonus_ui, duet31_fight | **fixed** |
 | Grapple and shove, escape, drag, size limits | p. 95–96 | glossary | `core/grapple.gd`, `ui/hit_card.gd` | grapple, reminders | right |
 | Half, three-quarters and total cover | p. 96 | p. 15 | `core/cover.gd` | cover | right |
 

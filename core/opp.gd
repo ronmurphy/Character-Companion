@@ -83,9 +83,19 @@ static func loose(toks: Array, o: Dictionary, me := "") -> bool:
 	return o.get("steed", false) == true and o.get("reacts", false) == true \
 		and not toks.any(func(x): return x is Dictionary and str(o.get("of", "")) == (me if x.get("me", false) == true and me != "" else str(x.get("owner", ""))) and x.get("c") == o.get("c") and x.get("r") == o.get("r"))
 
+# Whether o sees what leaves its reach with its eyes Blinded, or sees one that's Invisible: blindsight that goes that far
+# does both (the owner, 2027-01-01: it counts as seeing in both years), truesight only the second.
+static func _senses(net, o: Dictionary, feet: int, blinded: bool) -> bool:
+	var eyes: Dictionary = load("res://ui/dm_card.gd")._eyes(net, o)
+	if not eyes.has("blindsight") and not eyes.has("truesight"):
+		return false
+	return load("res://core/sight.gd").sees_unseen(eyes, reach(net, o, feet) * feet, blinded)
+
 # Who may make one on this token now, wherever it goes: their places in rec.tokens. The question (leaving) and the wide
 # maps' stripes (ui/map_view.gd risk_zones, which had an older list: a stunned ogre's reach was striped; 2026-12-26)
-# both go by it. how: as leaving's; the one asking hides those the player doesn't see.
+# both go by it. how: as leaving's; the one asking hides those the player doesn't see. stripes: it's for those, drawn again and
+# again: without who would only sense it (_senses). They'd show a player which monsters can, and on the DM's map it works out
+# a sheet for each player at every redraw (a review, 2027-01-01). The question keeps the rule.
 static func able(net, rec: Dictionary, tk: Dictionary, how := {}) -> Array:
 	# 2014: only a hostile creature leaving draws one (SRD 5.1), so not an NPC the DM marked Friendly or
 	# Indifferent; 2024: any creature (SRD 5.2). (Codex's SRD check, 2026-12-17.)
@@ -93,12 +103,14 @@ static func able(net, rec: Dictionary, tk: Dictionary, how := {}) -> Array:
 		var npc: Dictionary = load("res://core/map_prep.gd").npc(rec, str(tk.npc))
 		if not npc.is_empty() and str(npc.get("mood", "indifferent")) != "hostile":
 			return []
-	# Both years: "a creature that you can see": not an invisible one leaving, nor from a blinded one.
+	# Both years: "a creature that you can see": not an invisible one leaving, nor from a blinded one (_senses: but for
+	# blindsight).
 	# 2024's hidden is Invisible too, but one whose passive Perception finds them sees them: judged one by one below.
 	var id := str(tk.get("id", ""))
 	var hidden: bool = how.get("mine", false) and load("res://core/hide.gd").only(net.ch)
 	var ridden: bool = how.get("mine", false) and not mount(net, tk).is_empty()  # the steed is what they see
-	if ("Invisible" in _conds(net, id) and not hidden and not ridden) or load("res://ui/fx/map_shade.gd").veiled(tk):
+	var unseen: bool = "Invisible" in _conds(net, id) and not hidden and not ridden
+	if load("res://ui/fx/map_shade.gd").veiled(tk):
 		return []
 	if slips_by(net, tk, how.get("mine", false) or tk.get("me", false)):
 		return []
@@ -122,7 +134,9 @@ static func able(net, rec: Dictionary, tk: Dictionary, how := {}) -> Array:
 			continue
 		var oc := _conds(net, oid)
 		# (Turned, 2014: "it also can't take reactions"; Incapacitated: none either; 2024's Staggering Blow and Open Hand.)
-		if "Blinded" in oc or oc.any(func(c): return c == "Turned" or c in load("res://core/play.gd").INCAPACITATING) or Fight.no_opp(Fight.entry(net.fight, oid)):
+		if oc.any(func(c): return c == "Turned" or c in load("res://core/play.gd").INCAPACITATING) or Fight.no_opp(Fight.entry(net.fight, oid)):
+			continue
+		if (unseen or "Blinded" in oc) and (how.get("stripes", false) or not _senses(net, o, MP.feet(rec), "Blinded" in oc)):
 			continue
 		out.append(k)
 	return out
