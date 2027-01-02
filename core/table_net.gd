@@ -34,7 +34,10 @@ static var GAME_PORT: int = 47232 + _shift
 static var ANSWER_PORT: int = 47233 + _shift  # a joining device hears the answers here
 const APP := "charcompanion-table"
 const TrailLog := preload("res://core/trail.gd")  # the debug log's trail: the table's status and history lines
-const VERSION := 8  # 8: the fight (turn order, initiative, conditions); 7: hits, reactions, the combat history (2026-12-07); 2: ping, me, pics; 3: the DM, token ids (2026-12-06); 4: the DM's maps (2026-12-07); 5: the players' sheets to the DM; 6: targets (aim)
+# Apps of another version can't share a table. Raise it in any release that changes what happens at one (the user,
+# 2027-01-01, asked whether the next version should turn old apps away: "yes, please yes. we chased down 3 different
+# problems for a single player", who hadn't updated: no fog, and a walk through someone blocking a door).
+const VERSION := 9  # 9: the apps from before 2027-01-02 stay out; 8: the fight (turn order, initiative, conditions); 7: hits, reactions, the combat history (2026-12-07); 2: ping, me, pics; 3: the DM, token ids (2026-12-06); 4: the DM's maps (2026-12-07); 5: the players' sheets to the DM; 6: targets (aim)
 const LINE_MAX := 64 * 1024 * 1024  # a map picture in one line, base64
 const SEND_PER_FRAME := 512 * 1024
 const CFG := "user://table.cfg"
@@ -6829,6 +6832,21 @@ func old_apps(latest: String) -> Array:
 			out.append({"id": str(p.id), "name": str(p.get("name", "A player")), "tell": b.length() == 12})
 	return out
 
+# An app too old for this table (VERSION): what its own screen says. It's written for the apps already out, whose
+# update is on the character list, behind the gear.
+const OLD_APP := "Your app is an old version. Update it first: on your character list tap the gear, then Check now under Updates. Then join again."
+var _turned := {}  # device → when the host was told (ticks ms): an old app may knock again and again
+
+# The host hears who was turned away, or it looks as if nobody knocked. Not over a question that waits for an answer.
+func _turned_away(dev: String, who: String) -> void:
+	var now := Time.get_ticks_msec()
+	if _turned.has(dev) and now - int(_turned[dev]) < 120000:
+		return
+	if not alert.is_empty() and int(alert.get("until", 0)) == 0:
+		return
+	_turned[dev] = now
+	say("left", "%s can't join yet: their app is an old version. They need to update it first." % who, 12)
+
 # The DM's Remind them: the card comes up on their devices (ui/update_bar.gd; in a fight, once it's over).
 var update_asked := 0  # how often the DM has asked this device
 
@@ -11027,8 +11045,11 @@ func _host_message(id: int, m: Dictionary) -> void:
 	match str(m.get("t", "")):
 		"hello":
 			if int(m.get("v", 0)) != VERSION:
-				_send_to(p, {"t": "no", "why": "Update Character Companion on both devices: they're different versions."})
+				var old: bool = int(m.get("v", 0)) < VERSION
+				_send_to(p, {"t": "no", "old": old, "why": OLD_APP if old else "This table's own app is older than yours: %s needs to update Character Companion first." % device_name()})
 				p.closing = true
+				if old:
+					_turned_away(str(m.get("device", "")).left(40), str(m.get("char", "A player")).left(60))
 				return
 			p.device = str(m.get("device", "")).substr(0, 40)
 			p.name = str(m.get("name", "A device")).substr(0, 40)
@@ -12312,6 +12333,8 @@ func _guest_message(m: Dictionary) -> void:
 			_tell_opened_again()
 		"no":
 			status = str(m.get("why", "The host said no."))
+			if m.get("old", false) == true:
+				update_asked += 1  # too old for this table: the update's card (ui/update_bar.gd)
 			if _table_id != "":
 				passed[_table_id] = Time.get_unix_time_from_system()
 			_leave_quietly()

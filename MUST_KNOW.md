@@ -1022,6 +1022,9 @@ art or code). They should replace the plain roll message while keeping the same 
   as the app opens or comes back, as a table is joined and every half hour (10 minutes apart at least).
   `ui/update_bar.gd` says so over every screen, in the builds from 2027-01-02 on: an older app looks twice a day
   and says it on the character list only, so the release before the first game with the bar is still told by hand.
+- **Apps of another version can't share a table** (`VERSION` in `core/table_net.gd`; 9 since 2027-01-02). Raise it in
+  any release that changes what happens at a table, and say in the notes that the host and the DM update first (the
+  owner, 2027-01-01, on turning old apps away: "yes, please yes").
 - **Android:** the app never asks to install apps itself (no `REQUEST_INSTALL_PACKAGES`, which
   Play Protect flags). The APK downloads to Download/ and the player taps it. It does ask for "All
   files access" (`manage_external_storage`), for the copies of characters (section 5). **Never
