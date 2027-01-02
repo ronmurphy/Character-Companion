@@ -55,5 +55,57 @@ func _initialize() -> void:
 	var one = U.get_up(self)
 	eq("one update node, even before it's in the tree", U.get_up(self) == one, true)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(apk))
+	await _stalled(one)
 	print("update: %d failed" % fails)
 	quit(1 if fails else 0)
+
+# A download that stops halfway and says nothing (the review, 2027-01-01: the bar said "5 of 80 MB" for good, without a
+# button), and one the app was closed in the middle of.
+func _stalled(up) -> void:
+	var dir := OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
+	if not dir.begins_with("/tmp"):
+		eq("the check's Download folder is under /tmp", dir, "/tmp…")
+		return
+	DirAccess.make_dir_recursive_absolute(dir)
+	var srv := TCPServer.new()
+	srv.listen(0, "127.0.0.1")
+	while not up.is_inside_tree():
+		await process_frame
+	up.os_name = "Android"
+	up.latest = {"tag": "build-2999-12-31-2359", "digits": "299912312359", "apk": "http://127.0.0.1:%d/x.apk" % srv.get_local_port()}
+	up.status = "new"
+	up.download()
+	var path: String = up.file
+	var con: StreamPeerTCP
+	var sent := false
+	var t0 := Time.get_ticks_msec()
+	while up._dl.get_downloaded_bytes() < 100 and Time.get_ticks_msec() - t0 < 8000:
+		if con == null and srv.is_connection_available():
+			con = srv.take_connection()
+		if con != null and not sent:
+			con.poll()
+			if con.get_available_bytes() > 0:
+				con.get_data(con.get_available_bytes())
+				con.put_data(("HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\n" + "x".repeat(100)).to_ascii_buffer())
+				sent = true
+		await process_frame
+	eq("a hundred bytes came, then no more", [up._dl.get_downloaded_bytes(), up.need(), FileAccess.file_exists(path)], [100, "downloading", true])
+	var c := ConfigFile.new()
+	c.load(U.CFG)
+	eq("its half file is written down", c.get_value("u", "part", ""), path)
+	# The app closed here, and opened again.
+	var next = U.new()
+	next._load()
+	eq("closed in the middle: the half APK is gone, and not offered to install", [FileAccess.file_exists(path), next.need()], [false, "new"])
+	next.free()
+	up._got = 100
+	up._still = U.STALL - 2  # (not the whole half minute)
+	t0 = Time.get_ticks_msec()
+	while up.status == "downloading" and Time.get_ticks_msec() - t0 < 6000:
+		await process_frame
+	eq("half a minute without a byte: stopped, and it can be tried again", [up.need(), up.fails, up.file, FileAccess.file_exists(path)], ["failed", 1, "", false])
+	eq("…in words", up.said.begins_with("The download stopped"), true)
+	c.clear()
+	c.load(U.CFG)
+	eq("…nothing half left behind", c.get_value("u", "part", ""), "")
+	srv.stop()

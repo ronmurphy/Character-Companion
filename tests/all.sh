@@ -324,6 +324,7 @@ CMD[handouts]="(CC_HANDOUTS_DIR=\$D/ho-h CC_TABLE_PORTS=-19240 CC_TABLE_CFG=\$D/
 CMD[rewards_unit]="$G -s res://tests/rewards_check.gd -- unit"
 CMD[loot_unit]="$G -s res://tests/loot_check.gd -- unit"
 CMD[turn_lock]="CC_TABLE_PORTS=-19100 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/turn_lock_check.gd"
+CMD[under_bar]="CC_TABLE_PORTS=-19970 $G -s res://tests/under_bar_check.gd"
 CMD[update_bar]="CC_TABLE_PORTS=-19950 $G -s res://tests/update_bar_check.gd -- app"
 CMD[update_table]="(CC_TABLE_PORTS=-19960 CC_TABLE_CFG=\$D/h.cfg CC_TABLE_ID=aaaa $G -s res://tests/update_bar_check.gd -- host \$D > \$D/host.txt 2>&1 &
 	sleep 2; HOME=\$D/g XDG_DATA_HOME=\$D/g/d XDG_CONFIG_HOME=\$D/g/c CC_TABLE_PORTS=-19960 CC_TABLE_ASK=127.0.0.1 CC_TABLE_CFG=\$D/g.cfg CC_TABLE_ID=bbbb $G -s res://tests/update_bar_check.gd -- guest \$D; r=\$?; wait \$!; h=\$?; cat \$D/host.txt | grep -E '^(PASS|FAIL|SCRIPT ERROR)'; [ \$r = 0 ] && [ \$h = 0 ]; exit \$?)"

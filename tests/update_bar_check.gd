@@ -148,6 +148,12 @@ func _app() -> void:
 	await _frames()
 	ok("a fight starts under the card: it steps aside", _named("UpdateCard") == null)
 	net.fight = {}
+	bar.look()
+	await _frames()
+	ok("…and comes back once that's over", _named("UpdateCard") != null)
+	if _named("UpdateCard") != null:
+		_tap(_named("UpdateCardNo"))
+	await _frames()
 	# An app that's been away for hours opens anew; a minute isn't that.
 	bar.wanted = false
 	bar._left_at = Time.get_unix_time_from_system() - 60
@@ -156,7 +162,47 @@ func _app() -> void:
 	bar._left_at = Time.get_unix_time_from_system() - 4 * 3600
 	bar._notification(Node.NOTIFICATION_APPLICATION_RESUMED)
 	ok("back after four hours: the card again", bar.wanted == true)
+	# As the engine sends it, GitHub asked (here: nobody's there): the card can't be put in the tree in the middle of that
+	# (the review: it was made, never seen, and no reminder brought one again).
 	bar.wanted = false
+	up.api = "http://127.0.0.1:9/none"
+	Bar.asks = true
+	root.propagate_notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	bar._left_at = Time.get_unix_time_from_system() - 4 * 3600
+	root.propagate_notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	await _frames()
+	ok("…really on the screen", _named("UpdateCard") != null and _named("UpdateCard").is_inside_tree())
+	if _named("UpdateCard") != null:
+		_tap(_named("UpdateCardNo"))
+	await _wait(func(): return up.status != "checking", 5000)
+	# The DM's reminder, when GitHub was asked a minute ago and had nothing: asked again now.
+	up.latest = {"tag": "build-x", "digits": up.mine()}
+	up.status = "none"
+	up.check(true)
+	ok("by itself: not within 10 minutes of the last", up.status == "none", up.status)
+	net.update_asked += 1
+	bar.look()
+	ok("the DM's reminder: GitHub asked at once", up.status == "checking", up.status)
+	await _wait(func(): return up.status != "checking", 5000)
+	Bar.asks = false
+	bar.wanted = false
+	_newer(up)
+	# A phone asleep (its connection closed): still its own build, and the DM's reminder waits for it.
+	var me: String = up.mine()
+	net.role = "host"
+	net.peers[77] = {"tcp": StreamPeerTCP.new(), "state": "in", "device": "cccc", "char": "Ann", "name": "Phone", "b": me, "away": true}
+	net._drop(77)
+	ok("asleep with this very build: not called an old app", net.players().any(func(p): return p.id == "cccc" and p.get("away", false)) and net.old_apps(me).is_empty(), net.old_apps(me))
+	var old: Array = net.old_apps(NEW)
+	ok("…with an older one than the newest: named, and can be reminded", old.size() == 1 and old[0].name == "Ann" and old[0].tell == true, old)
+	net.remind_update(["cccc"])
+	ok("…the reminder waits for the phone", net._note_wait.get("cccc", []).any(func(m): return m.t == "update_ask"), net._note_wait)
+	net.away["cccc"].erase("b")  # a spot kept by a saved fight: nobody knows its build
+	ok("a spot kept for someone not here yet: nothing said", net.old_apps(NEW).is_empty(), net.old_apps(NEW))
+	net.away = {}
+	net._note_wait = {}
+	net.role = ""
+	await _frames()
 	# The download's steps, as on Android.
 	up.os_name = "Android"
 	up.status = "downloading"

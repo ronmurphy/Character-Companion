@@ -969,7 +969,7 @@ art or code). They should replace the plain roll message while keeping the same 
   those). Each check gets its own temp `HOME`, `XDG_*`, `CC_AGENT_CFG` and `CC_AGENT_FILES`, so
   it never touches the real app's characters, settings, keys or Documents. Run it before every
   commit: every check that ran must pass (skipped ones say why), judged on `all.sh`'s own exit
-  status (section 12). There are 264 checks now (the `CMD[...]` lines of `tests/all.sh`;
+  status (section 12). There are 285 checks now (the `CMD[...]` lines of `tests/all.sh`;
   `maker` is eight of them, parts of one long check: a new part goes in its `for` line), and a run takes
   two and a half minutes on the owner's laptop (longer with helpers at work: their
   runs and yours share one memory limit, so it waits for room; "exit 137" is a check the kernel killed: run that one again). The longest start first: a slow new one goes in that list.
@@ -1022,6 +1022,8 @@ art or code). They should replace the plain roll message while keeping the same 
   as the app opens or comes back, as a table is joined and every half hour (10 minutes apart at least).
   `ui/update_bar.gd` says so over every screen, in the builds from 2027-01-02 on: an older app looks twice a day
   and says it on the character list only, so the release before the first game with the bar is still told by hand.
+  The bar takes its own room: `main.gd`'s screen moves down by it. A pop-up over the whole window has to mind it itself:
+  its middle with `K.full_room`, its height from `K.room(self)`, its top from `K.top_room` (`tests/under_bar_check.gd`).
 - **Apps of another version can't share a table** (`VERSION` in `core/table_net.gd`; 9 since 2027-01-02). Raise it in
   any release that changes what happens at a table, and say in the notes that the host and the DM update first (the
   owner, 2027-01-01, on turning old apps away: "yes, please yes").

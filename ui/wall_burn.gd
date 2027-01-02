@@ -62,7 +62,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	z_index = 60
 	var mid := CenterContainer.new()
-	K.full(mid)
+	K.full_room(mid)
 	mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(mid)
 	var fl := K.flow(8, 8)

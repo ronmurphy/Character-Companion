@@ -61,10 +61,11 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	K.top_bar = 0.0
 
-func _ask() -> void:
+# now: the DM asked, or the table turned this app away: not put off by a check of a few minutes ago that found nothing.
+func _ask(now := false) -> void:
 	_next = Time.get_unix_time_from_system() + EVERY
 	if asks:
-		up.check(true)
+		up.check(not now or up.need() != "")
 
 func _notification(what: int) -> void:
 	if up == null:
@@ -75,7 +76,7 @@ func _notification(what: int) -> void:
 		if _left_at > 0.0 and Time.get_unix_time_from_system() - _left_at > LONG_AWAY:
 			wanted = true
 		_left_at = 0.0
-		_ask()
+		_ask.call_deferred()  # not in the notification: the card can't be added to the tree from there, and was lost
 
 func _net() -> Node:
 	return TableNet.running(get_tree())
@@ -97,7 +98,7 @@ func look() -> void:
 	if net != null and int(net.update_asked) != _asked:
 		_asked = int(net.update_asked)
 		wanted = true
-		_ask()
+		_ask(true)
 	_draw_bar(_says(net))
 	_look_card(net)
 
@@ -199,6 +200,7 @@ func _room(tall: float) -> void:
 	K.top_bar = tall
 	if is_instance_valid(app):
 		app.offset_top = tall
+	get_tree().set_group("cc_under_bar", "offset_top", tall)  # a pop-up that's open (K.full_room)
 	get_tree().call_group("cc_turn_ui", "mark_dirty")
 
 # ---------- the card ----------
@@ -259,10 +261,9 @@ func _open(need: String) -> void:
 	BackRule.claim(dim, _close.bind(true))  # Back is Not now
 	_card = dim
 
-# done: answered, so not again until the app opens or a table is joined.
+# done: answered, so not again until the app opens or a table is joined; else it comes back at the next quiet moment.
 func _close(done: bool) -> void:
-	if done:
-		wanted = false
+	wanted = not done
 	if is_instance_valid(_card):
 		_card.name = "UpdateCardWas"
 		_card.hide()

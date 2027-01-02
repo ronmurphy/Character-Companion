@@ -208,6 +208,14 @@ static func room(c: CanvasItem) -> Vector2:
 static func top_room(vp: Viewport) -> float:
 	return maxf(safe_top(vp), top_bar)
 
+# For the middle of a pop-up over the whole window: all of it under that bar, also one that comes or goes while the
+# pop-up is open (ui/update_bar.gd _room). Its height: room().
+static func full_room(c: Control) -> Control:
+	full(c)
+	c.offset_top = top_bar
+	c.add_to_group("cc_under_bar")
+	return c
+
 static func safe_top(vp: Viewport) -> float:
 	if not OS.has_feature("mobile") or vp == null:
 		return 0.0
@@ -369,7 +377,7 @@ static func drag_keep(card: Control, handle: Control, key: String) -> void:
 				st.drag = true
 			if st.drag:
 				var vs := card.get_viewport_rect().size
-				card.global_position = (ev.global_position - st.grab).clamp(Vector2.ZERO, (vs - card.size).max(Vector2.ZERO)))
+				card.global_position = (ev.global_position - st.grab).clamp(Vector2(0, top_bar), (vs - card.size).max(Vector2(0, top_bar))))  # (its handle never under the bar)
 
 # A picker card's width: 380 at most; on a phone held upright, four fifths of the screen (290 at
 # least), so there's room to drag it aside (the user, 2026-12-10).

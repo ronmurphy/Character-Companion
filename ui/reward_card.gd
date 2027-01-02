@@ -78,7 +78,7 @@ func _ready() -> void:
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(dim)
 	var center := CenterContainer.new()
-	K.full(center)
+	K.full_room(center)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.add_child(_card(c))
 	add_child(center)
@@ -127,7 +127,7 @@ func _card(c: Dictionary) -> Control:
 func _fit() -> void:
 	if not is_instance_valid(_scroll) or not is_instance_valid(_inner):
 		return
-	_scroll.custom_minimum_size.y = minf(_inner.get_combined_minimum_size().y, get_viewport_rect().size.y - 110 * K.S)
+	_scroll.custom_minimum_size.y = minf(_inner.get_combined_minimum_size().y, K.room(self).y - 110 * K.S)
 
 func _rewards_part(vb: VBoxContainer, c: Dictionary, z: float) -> void:
 	var foes: Array = r.get("foes", []) if r.get("foes") is Array else []

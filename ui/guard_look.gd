@@ -416,7 +416,7 @@ func place() -> void:
 		mv.move_child(_card, mv._token_bar.get_index())
 	if _kept or (_put != Vector2.INF and not _card.position.is_equal_approx(_put)):
 		_kept = true
-		_card.global_position = _card.global_position.clamp(Vector2.ZERO, (mv.get_viewport_rect().size - _card.size).max(Vector2.ZERO))  # the screen turned
+		_card.global_position = _card.global_position.clamp(Vector2(0, K.top_bar), (mv.get_viewport_rect().size - _card.size).max(Vector2(0, K.top_bar)))  # the screen turned
 		return
 	mv._place_note(_card)
 	var n = mv._note_node

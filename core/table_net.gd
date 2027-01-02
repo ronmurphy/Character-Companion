@@ -6819,7 +6819,8 @@ func set_frozen(on: bool) -> void:
 # ---------- who still has an old app (the user, 2027-01-01: two of five came with one and couldn't see the map) ----------
 # Everyone at the table whose app is older than the newest release this device knows of (latest: its 12 digits), not
 # this device: [{id, name, tell}]. tell: false for an app that says no build, older than these words, so it can't be
-# reminded from here. A newer one than the release (a build being tried) is fine.
+# reminded from here. A newer one than the release (a build being tried) is fine. Someone away whose build nobody here
+# knows (a saved fight keeps their spot) isn't called old: they haven't been here yet.
 func old_apps(latest: String) -> Array:
 	var out := []
 	if role == "" or latest.length() != 12:
@@ -6828,6 +6829,8 @@ func old_apps(latest: String) -> Array:
 		if not (p is Dictionary) or str(p.get("id", "")) in ["", my_id()] or is_tester(str(p.get("id", ""))):
 			continue
 		var b := str(p.get("b", ""))
+		if b == "" and p.get("away", false):
+			continue
 		if b.length() != 12 or b < latest:
 			out.append({"id": str(p.id), "name": str(p.get("name", "A player")), "tell": b.length() == 12})
 	return out
@@ -6856,12 +6859,13 @@ func remind_update(ids: Array) -> void:
 	elif role == "host":
 		_update_ask(ids)
 
+# A phone asleep gets it when it's back: the DM has been told "Reminded", and isn't asked about them again.
 func _update_ask(ids: Array) -> void:
-	if my_id() in ids:
-		update_asked += 1
-	for id in peers:
-		if peers[id].state == "in" and str(peers[id].device) in ids:
-			_send_to(peers[id], {"t": "update_ask"})
+	for d in ids:
+		if str(d) == my_id():
+			update_asked += 1
+		elif players().any(func(p): return str(p.id) == str(d)):
+			_send_or_wait(str(d), {"t": "update_ask"})
 
 func _set_frozen(on: bool) -> void:
 	if frozen == on:
@@ -11027,6 +11031,8 @@ func players() -> Array:
 		list.append({"name": str(away[d].char), "device": str(away[d].name), "away": true, "id": d})
 		if str(away[d].get("cls", "")) != "":
 			list[-1]["cls"] = str(away[d].cls)  # their figure stays who it was
+		if str(away[d].get("b", "")) != "":
+			list[-1]["b"] = str(away[d].b)  # their app's build, or a phone asleep was called an old app (old_apps)
 	var who := dm_device()
 	for pl in list:
 		if str(pl.id) == who:
@@ -11550,7 +11556,7 @@ func _drop(id: int) -> void:
 		# Asleep, another app, or gone quiet: their spot is kept a while (token stays, marked).
 		var said: bool = p.get("away", false)
 		var now := Time.get_ticks_msec()
-		away[str(p.device)] = {"char": str(p.char), "name": str(p.name), "cls": str(p.get("cls", "")), "until": now + (AWAY_SAID_MS if said else AWAY_QUIET_MS), "most": now + AWAY_SAID_MS, "said": said}
+		away[str(p.device)] = {"char": str(p.char), "name": str(p.name), "cls": str(p.get("cls", "")), "b": str(p.get("b", "")), "until": now + (AWAY_SAID_MS if said else AWAY_QUIET_MS), "most": now + AWAY_SAID_MS, "said": said}
 		TrailLog.add("away: %s %s" % [p.char, "asleep, the connection closed" if said else "went quiet"])
 		if not said:
 			say("left", "%s (%s) went quiet. Keeping their spot for a few minutes." % [p.char, p.name], 6)

@@ -354,6 +354,7 @@ func _build() -> void:
 	_pdeath = {}
 	_pill = null
 	# The tracker.
+	var at := Vector2.INF  # the list's place in the window
 	_dock = _map.dock_turn() if _on_map and _map != null and _map.has_method("dock_turn") else {}
 	if _on_map and list_mode() and not _dock.is_empty():
 		# The DM's column, or popped out of it (ui/dm_dock.gd): a strip on top, Dock ▾ or Dock it.
@@ -364,20 +365,22 @@ func _build() -> void:
 			if is_instance_valid(_map):
 				_map._show_token_bar()
 				_map._canvas.queue_redraw(),
-			func(ev: InputEvent): DmDock.drag(ev, _tracker, self, "turn", _tdrag, float(_dock.top)), true,
+			func(ev: InputEvent): DmDock.drag(ev, _tracker, self, "turn", _tdrag, float(_dock.top) - global_position.y), true,
 			Callable(_map, "dock_menu") if mode != "float" else Callable())  # docked: the column's first strip, Dock ▾ (the UI audit #11)
 		_tracker = _list(f, strip)
-		_tracker.global_position = _dock.at
+		at = _dock.at
 		_tracker.custom_minimum_size.x = _dock.w
 		_tracker.size = Vector2(_dock.w, 0)
 	elif _on_map and list_mode():
 		_tracker = _list(f)
-		_tracker.global_position = _area.position + Vector2(8, 0) * K.S
+		at = _area.position + Vector2(8, 0) * K.S
 		_tracker.custom_minimum_size.x = 260 * K.S
 		_tracker.size = Vector2(260 * K.S, 0)
 	else:
 		_tracker = _bar(f, not _on_map)
 	add_child(_tracker)
+	if at != Vector2.INF:
+		_tracker.global_position = at  # (only once it's in the tree: before that it's the place in this screen, which starts under the "Update needed" bar)
 	if _waits:
 		# Greyed: its faces and words, not its background (the gauntlet, 2026-12-15: the faded
 		# strip let the sheet's rows show through it).

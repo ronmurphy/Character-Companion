@@ -95,7 +95,7 @@ func _ready() -> void:
 	_sky.draw.connect(_draw_sky)
 	add_child(_sky)
 	var center := CenterContainer.new()
-	K.full(center)
+	K.full_room(center)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_card = _build_card()
 	_card.modulate.a = 0.0
@@ -217,7 +217,7 @@ func _build_card() -> Control:
 	msg.name = "Text"
 	if hand:
 		# Longer than a note can be: it scrolls when it doesn't fit, and Close stays in sight.
-		v.add_child(HandoutView.scrolled(msg, func(): return maxf(60 * K.S, get_viewport_rect().size.y - 230 * z * K.S), t))
+		v.add_child(HandoutView.scrolled(msg, func(): return maxf(60 * K.S, K.room(self).y - 230 * z * K.S), t))
 		var row := K.HB(10, [_btn("Close", true, close, z)])
 		var rm = n.opts.get("remove", Callable())
 		if rm is Callable and rm.is_valid():

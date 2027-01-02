@@ -79,7 +79,7 @@ func _ready() -> void:
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	card.custom_minimum_size.x = minf(get_viewport_rect().size.x - 24 * K.S, 460 * K.S)
 	var center := CenterContainer.new()
-	K.full(center)
+	K.full_room(center)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.add_child(card)
 	add_child(center)

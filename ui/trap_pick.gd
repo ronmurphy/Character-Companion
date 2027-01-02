@@ -58,7 +58,7 @@ func _ready() -> void:
 	K.slim_scrollbar(_sc, t)
 	_sc.add_child(_rows)
 	var fit := func():
-		_sc.custom_minimum_size.y = minf(_rows.get_combined_minimum_size().y, size.y - 210 * K.S)
+		_sc.custom_minimum_size.y = minf(_rows.get_combined_minimum_size().y, size.y - K.top_bar - 210 * K.S)
 	_rows.minimum_size_changed.connect(fit)
 	resized.connect(fit)
 	fit.call_deferred()
@@ -69,7 +69,7 @@ func _ready() -> void:
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	card.custom_minimum_size.x = minf(get_viewport_rect().size.x - 24 * K.S, 460 * K.S)
 	var center := CenterContainer.new()
-	K.full(center)
+	K.full_room(center)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.add_child(card)
 	add_child(center)

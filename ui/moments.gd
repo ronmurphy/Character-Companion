@@ -203,7 +203,7 @@ func _ready() -> void:
 	var card := K.P({"fill": Color(t.sheet.fill, 0.98), "radius": 18, "border": t.accent, "bw": 1.5, "shadow": true}, v, [18, 14, 18, 16])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	_center = CenterContainer.new()
-	K.full(_center)
+	K.full_room(_center)
 	_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_center.add_child(card)
 	add_child(_center)
@@ -269,7 +269,7 @@ func _fit() -> void:
 	var faces := _faces.get_combined_minimum_size().y
 	var row := (_faces.get_child(0) as Control).get_combined_minimum_size().y if _faces.get_child_count() else 0.0
 	var rest := _card.get_combined_minimum_size().y - _mid.get_combined_minimum_size().y - (top if _title.visible else 0.0)
-	var room := get_viewport_rect().size.y + _center.offset_bottom - 12 * K.S - rest  # with no title
+	var room := K.room(self).y + _center.offset_bottom - 12 * K.S - rest  # with no title
 	var need := func(f: float) -> float: return heads + f + (one + gap if one > 0.0 else 0.0) if _mid.vertical else maxf(one, heads + f)
 	var both: float = need.call(row)
 	var every: float = need.call(faces)

@@ -171,7 +171,7 @@ func _build(a: Dictionary) -> void:
 	holder.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	# Clear of a status bar or camera hole the app draws under (none on the user's phone: the app
 	# starts below its status bar).
-	holder.add_theme_constant_override("margin_top", int(10 * K.S + K.safe_top(get_viewport())))
+	holder.add_theme_constant_override("margin_top", int(10 * K.S + (K.safe_top(get_viewport()) if K.top_bar == 0.0 else 0.0)))
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_card.custom_minimum_size.x = minf(440 * K.S, (size.x if size.x > 0 else get_viewport_rect().size.x) - 24 * K.S)
 	holder.add_child(_card)

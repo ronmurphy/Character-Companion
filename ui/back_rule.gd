@@ -31,19 +31,21 @@ static func hold(pop: Node) -> void:
 
 # The top window that Back closes (the latest in the tree), or null. With `above`, only ones over
 # that window: the Map screen covers the sheet without hiding it, and a question left open on the
-# sheet isn't the one on screen (Antigravity's review, 2026-12-14).
+# sheet isn't the one on screen (Antigravity's review, 2026-12-14). One on a higher layer is over it wherever it is
+# in the tree (the "Update first" card, made before the Map screen: Back closed the map under it, 2027-01-01).
 # Over the others is by the layer it's drawn on, then by the tree: a layer made early in the evening
 # (the notes by familiar) and shown again stays early in the tree (the review, 2026-12-25: Back on a
 # letter's preview closed the window under it, with what the DM had typed).
 static func top(tree: SceneTree, above: Node = null) -> Node:
 	var best: Node = null
 	var best_l := 0
+	var over := _layer_of(above)
 	for n in tree.get_nodes_in_group("cc_back") + tree.get_nodes_in_group("cc_popup"):
 		if n.is_queued_for_deletion() or (n is CanvasItem and not n.is_visible_in_tree()):
 			continue
-		if above != null and not n.is_greater_than(above):
-			continue
 		var l := _layer_of(n)
+		if above != null and l <= over and not (l == over and n.is_greater_than(above)):
+			continue
 		if best == null or l > best_l or (l == best_l and n.is_greater_than(best)):
 			best = n
 			best_l = l

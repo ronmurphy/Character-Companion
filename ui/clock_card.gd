@@ -55,7 +55,7 @@ func _ready() -> void:
 		K.VB(10, [K.L("Game clock", t.fh, 21, t.accent), _scroll, K.HB(8, [K.expand(foot), K.center_v(shut)])]), [20, 16, 20, 16])
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	var center := CenterContainer.new()
-	K.full(center)
+	K.full_room(center)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.add_child(_card)
 	add_child(center)
@@ -73,7 +73,7 @@ func _fit() -> void:
 
 func _measure() -> void:
 	if is_inside_tree():
-		_scroll.custom_minimum_size.y = minf(_box.get_combined_minimum_size().y, maxf(120 * K.S, get_viewport_rect().size.y - 150 * K.S))
+		_scroll.custom_minimum_size.y = minf(_box.get_combined_minimum_size().y, maxf(120 * K.S, K.room(self).y - 150 * K.S))
 
 func _chip(text: String, on: bool, fn: Callable, nm := "") -> Control:
 	var p := K.P({"fill": Color(t.accent, 0.9) if on else Color(t.text, 0.05), "radius": 12, "border": Color(t.accent, 0.55), "bw": 1.0},

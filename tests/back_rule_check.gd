@@ -192,6 +192,19 @@ func _initialize() -> void:
 	ok("8. over the map, Back closes the turn order's card first", BackRule.close_top(self, map8) and not _live(card8) and _live(pops8))
 	ok("8. …then the map's own question", BackRule.close_top(self, map8) and not _live(pops8))
 	ok("8. …then nothing over the map: the map closes, the sheet's question stays", BackRule.close_top(self, map8) == false and _live(left8))
+	# The "Update first" card: made before the Map screen, but on a layer over it (the review, 2027-01-01: Back closed the
+	# map under it, and the card stayed).
+	var lay8 := CanvasLayer.new()
+	lay8.layer = 85
+	root.add_child(lay8)
+	root.move_child(lay8, 0)
+	var upd8 := Control.new()
+	BackRule.claim(upd8, upd8.queue_free)
+	lay8.add_child(upd8)
+	await _frames()
+	ok("8. a card on a higher layer, earlier in the tree: over the map too", BackRule.close_top(self, map8) and not _live(upd8) and _live(left8))
+	ok("8. …then the map closes", BackRule.close_top(self, map8) == false)
+	lay8.queue_free()
 	sheet8.queue_free()
 	map8.queue_free()
 	await _frames(2)

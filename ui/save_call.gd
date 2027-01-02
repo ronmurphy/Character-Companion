@@ -204,7 +204,7 @@ func _ready() -> void:
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(v)
 	var fit := func():
-		sc.custom_minimum_size.y = minf(v.get_combined_minimum_size().y, size.y - 110 * K.S)
+		sc.custom_minimum_size.y = minf(v.get_combined_minimum_size().y, size.y - K.top_bar - 110 * K.S)
 	v.minimum_size_changed.connect(fit)
 	resized.connect(fit)
 	fit.call_deferred()
@@ -212,7 +212,7 @@ func _ready() -> void:
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	card.custom_minimum_size.x = minf(get_viewport_rect().size.x - 24 * K.S, 460 * K.S)
 	var center := CenterContainer.new()
-	K.full(center)
+	K.full_room(center)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.add_child(card)
 	add_child(center)

@@ -17,6 +17,7 @@ const PAGE := "https://github.com/ronmurphy/Character-Companion/releases/latest"
 const CFG := "user://update.cfg"
 const FOLDER_URI := "content://com.android.externalstorage.documents/document/primary%3ADownload"
 const GAP := 600.0  # seconds between two checks by itself
+const STALL := 30  # seconds without a byte: the download has stopped (the connection can stay open, and say nothing)
 
 signal changed
 
@@ -27,8 +28,12 @@ var file := ""  # the APK in Download/, once fetched
 var os_name := OS.get_name()  # (a check sets another)
 var fails := 0  # downloads of the newest that stopped, one after another
 var in_browser := false  # a computer: the zip went to the browser
+var api := API  # (a check asks a server of its own)
 var _http: HTTPRequest
 var _dl: HTTPRequest
+var _watch: Timer  # each second of a download
+var _got := 0  # its bytes, and for how many seconds no more have come
+var _still := 0
 
 static var _one: Node  # the one (added to the tree a frame late, so not found by name before then)
 
@@ -74,11 +79,25 @@ func _load() -> void:
 		return
 	latest = c.get_value("u", "latest", {})
 	file = str(c.get_value("u", "file", ""))
+	_half_gone(c)
 	if not latest.is_empty():
 		status = "new" if newer(str(latest.get("digits", "")), mine()) else "none"
 	if file != "" and status == "new" and FileAccess.file_exists(file):
 		status = "downloaded"
 	_cleanup(c)
+
+# The app was closed in the middle of a download: half an APK is no use, and would be offered as ready to install.
+func _half_gone(c: ConfigFile) -> void:
+	var part := str(c.get_value("u", "part", ""))
+	if part == "":
+		return
+	if FileAccess.file_exists(part):
+		DirAccess.remove_absolute(part)
+	if file == part:
+		file = ""
+	c.set_value("u", "file", file)
+	c.set_value("u", "part", "")
+	c.save(CFG)
 
 func _save(extra := {}) -> void:
 	var c := ConfigFile.new()
@@ -134,7 +153,7 @@ func check(auto := false) -> void:
 	status = "checking"
 	said = ""
 	changed.emit()
-	if _http.request(API, ["Accept: application/vnd.github+json", "User-Agent: CharacterCompanion"]) != OK:
+	if _http.request(api, ["Accept: application/vnd.github+json", "User-Agent: CharacterCompanion"]) != OK:
 		status = "error"
 		said = "Couldn't reach GitHub."
 		changed.emit()
@@ -194,34 +213,55 @@ func download() -> void:
 		_dl.timeout = 0.0
 		add_child(_dl)
 		_dl.request_completed.connect(_downloaded)
+		_watch = Timer.new()
+		_watch.timeout.connect(_look_still)
+		add_child(_watch)
 	if file != "" and file != path and FileAccess.file_exists(file):
 		DirAccess.remove_absolute(file)  # an older one, never installed
 	_dl.download_file = path
 	file = path
 	status = "downloading"
 	said = ""
+	_save({"part": path})
+	_got = 0
+	_still = 0
+	_watch.start()
 	changed.emit()
 	if _dl.request(str(latest.apk), ["User-Agent: CharacterCompanion"]) != OK:
-		status = "error"
-		fails += 1
-		file = ""
-		said = "Couldn't start the download."
-		changed.emit()
+		_stopped("Couldn't start the download.")
+
+# Nothing has come for half a minute: stopped, so Try again is there (a download that hung had no way out but a restart).
+# Counted in the app's own seconds: a phone asleep doesn't count.
+func _look_still() -> void:
+	if status != "downloading":
+		_watch.stop()
+		return
+	var got := _dl.get_downloaded_bytes()
+	_still = _still + 1 if got == _got else 0
+	_got = got
+	if _still >= STALL:
+		_dl.cancel_request()
+		_stopped("The download stopped: nothing came for %d seconds" % STALL)
+
+func _stopped(why: String) -> void:
+	_watch.stop()
+	if file != "" and FileAccess.file_exists(file):
+		DirAccess.remove_absolute(file)  # a failed download goes at once
+	status = "error"
+	fails += 1
+	said = why
+	file = ""
+	_save({"part": ""})
+	changed.emit()
 
 func _downloaded(result: int, code: int, _h: PackedStringArray, _b: PackedByteArray) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200 or not FileAccess.file_exists(file):
-		if FileAccess.file_exists(file):
-			DirAccess.remove_absolute(file)  # a failed download goes at once
-		status = "error"
-		fails += 1
-		said = "The download stopped (code %d). Try again, or download it in the browser." % code if code > 0 else "The download couldn't be saved to the Download folder: download it in the browser instead."
-		file = ""
-		_save()
-		changed.emit()
+		_stopped("The download stopped (code %d). Try again, or download it in the browser." % code if code > 0 else "The download couldn't be saved to the Download folder: download it in the browser instead.")
 		return
+	_watch.stop()
 	status = "downloaded"
 	fails = 0
-	_save({"file_digits": str(latest.get("digits", ""))})
+	_save({"file_digits": str(latest.get("digits", "")), "part": ""})
 	changed.emit()
 
 # The APK in the browser (Android, when the app couldn't save it): the browser installs it.

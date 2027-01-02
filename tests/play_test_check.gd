@@ -253,6 +253,25 @@ func _run() -> void:
 		gs.close()
 		await _frames(2)
 		ok("the sheet put away: this device is only the DM's again", TableNet.at(self) == net and get_first_node_in_group("cc_girls_sheet") == null and mv.avoid == Rect2())
+	# On a phone it's over everything, under the "Update needed" bar (the review, 2027-01-01: her tabs and Close were
+	# behind it, and a tap on Close did nothing).
+	var kit := load("res://ui/kit.gd")
+	var all: Vector2 = home.size
+	root.size = Vector2i(412, 915)
+	home.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	home.size = Vector2(412, 915)
+	await _frames(6)
+	kit.top_bar = 36.0
+	gs = load("res://ui/girls_sheet.gd").open(mv, pt, "dorothy")
+	await _frames(6)
+	ok("a phone: her sheet over everything, its tabs and Close under the bar", gs.get_parent() == root and gs._tabs.get_global_rect().position.y >= 36.0 and gs._panel.get_global_rect().end.y <= root.get_visible_rect().size.y, [gs.get_parent(), gs._tabs.get_global_rect(), gs._panel.get_global_rect()])
+	kit.top_bar = 0.0
+	await _frames(6)
+	ok("…the bar gone: up to the top again", gs._tabs.get_global_rect().position.y < 36.0, gs._tabs.get_global_rect())
+	gs.close()
+	root.size = Vector2i(1400, 900)
+	home.size = all
+	await _frames(8)
 
 	# ---- opportunity attacks ----
 	var foe: Dictionary = pt._foes()[0]

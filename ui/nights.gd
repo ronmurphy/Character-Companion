@@ -69,14 +69,14 @@ func _ready() -> void:
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	card.custom_minimum_size.x = minf(room.x - 24 * K.S, 480 * K.S)
 	var center := CenterContainer.new()
-	K.full(center)
+	K.full_room(center)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.add_child(card)
 	add_child(center)
 	_fill()
 	# As tall as its rows, up to the screen.
 	var fit := func():
-		sc.custom_minimum_size.y = minf(_list.get_combined_minimum_size().y, get_viewport_rect().size.y - 130 * K.S)
+		sc.custom_minimum_size.y = minf(_list.get_combined_minimum_size().y, K.room(self).y - 130 * K.S)
 	_list.minimum_size_changed.connect(fit)
 	fit.call_deferred()
 

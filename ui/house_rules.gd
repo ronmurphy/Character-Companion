@@ -53,7 +53,7 @@ func _ready() -> void:
 	_card = K.P({"fill": Color(t.sheet.fill, 0.98), "radius": 18, "border": t.accent, "bw": 1.5, "shadow": true}, v, [20, 16, 20, 16])
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	var center := CenterContainer.new()
-	K.full(center)
+	K.full_room(center)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.add_child(_card)
 	add_child(center)
@@ -70,7 +70,7 @@ func _fit() -> void:
 
 func _measure() -> void:
 	if is_inside_tree():
-		_scroll.custom_minimum_size.y = minf(_list.get_combined_minimum_size().y, maxf(120 * K.S, get_viewport_rect().size.y - 150 * K.S))
+		_scroll.custom_minimum_size.y = minf(_list.get_combined_minimum_size().y, maxf(120 * K.S, K.room(self).y - 150 * K.S))
 
 func _fill() -> void:
 	if not is_instance_valid(net) or net.is_queued_for_deletion():

@@ -81,6 +81,8 @@ func _ready() -> void:
 	add_child(dim)
 	K.on_tap(dim, _finish.bind({"did": ""}))
 	var v := K.VB(10)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_top = v
 	var head := K.HB(8, [K.expand(K.L("Wild Shape", t.fh, 21, t.accent))])
 	var wk := Play.wild_key(ch)
 	for tr in Play.trackers(ch):
@@ -141,14 +143,10 @@ func _ready() -> void:
 	K.slim_scrollbar(_sc, t)
 	_tiles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sc.add_child(_tiles)
-	v.add_child(_sc)
 	_more = _btn("All %d beasts" % beasts.size(), false, func():
 		_all = true
 		_redraw_tiles(), "AllBeasts")
-	v.add_child(K.HB(0, [_more, K.expand(K.gap(0))]))
-	_fit()
 	_gives = K.VB(2)
-	v.add_child(_gives)
 	_go_l = K.L("Pick a beast", t.fb, 17, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER)
 	_go = K.P({"fill": t.accent, "radius": 24}, _go_l, [16, 12, 16, 12])
 	_go.name = "BecomeBeast"
@@ -158,16 +156,31 @@ func _ready() -> void:
 			_pick_forms(false)
 		else:
 			_become())
-	v.add_child(_go)
-	v.add_child(K.HB(8, [K.expand(K.gap(0)), _btn("Close", false, _finish.bind({"did": ""}), "CloseShape")]))
-	var card := K.P({"fill": Color(t.sheet.fill, 0.98), "radius": 18, "border": t.accent, "bw": 1.5, "shadow": true}, v, [18, 14, 18, 14])
+	_foot = K.VB(10, [_gives, _go, K.HB(8, [K.expand(K.gap(0)), _btn("Close", false, _finish.bind({"did": ""}), "CloseShape")])])
+	_top_sc = ScrollContainer.new()
+	_top_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	K.slim_scrollbar(_top_sc, t)
+	_top_sc.add_child(_top)
+	_side = K.VB(10, [_top_sc])
+	_side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list = K.VB(10, [_sc, K.HB(0, [_more, K.expand(K.gap(0))])])
+	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_parts = BoxContainer.new()
+	_parts.vertical = true
+	_parts.add_child(_side)
+	_parts.add_child(_list)
+	_parts.add_child(_foot)
+	var card := K.P({"fill": Color(t.sheet.fill, 0.98), "radius": 18, "border": t.accent, "bw": 1.5, "shadow": true}, _parts, [18, 14, 18, 14])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
-	card.custom_minimum_size.x = minf(get_viewport_rect().size.x - 20 * K.S, 480 * K.S)
+	_card = card
 	var center := CenterContainer.new()
-	K.full(center)
+	K.full_room(center)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.add_child(card)
 	add_child(center)
+	resized.connect(_shape)
+	_top.minimum_size_changed.connect(_shape)
+	_shape()
 	_fit()  # (again: the tiles' height is right only once they're on the screen; the second row was cut off)
 	_show()
 
@@ -205,6 +218,13 @@ func _tile(b: Dictionary) -> Control:
 
 # ---------- 2024's known forms ----------
 
+var _parts: BoxContainer  # the window's parts: its top, the beasts, its foot (_shape)
+var _card: Control
+var _side: VBoxContainer
+var _list: VBoxContainer
+var _top: VBoxContainer
+var _top_sc: ScrollContainer
+var _foot: VBoxContainer
 var _full := false  # one more was tapped with all of them known
 var _formed := false  # the known forms changed
 
@@ -293,6 +313,22 @@ func _chips() -> void:
 			_all = false
 			_redraw_tiles(), "Where_" + str(w[1])))
 
+# Low and wide (a phone on its side): the beasts beside the rest, each half scrolling by itself, Become always in sight.
+# One over the other is taller than that screen: the title and Close were cut off.
+func _shape() -> void:
+	var room := K.room(self)
+	var low := room.x >= 640 * K.S and room.y < 500 * K.S
+	_card.custom_minimum_size = Vector2(minf(room.x - 20 * K.S, (820 if low else 480) * K.S), room.y - 16 * K.S if low else 0.0)
+	if low != (_foot.get_parent() == _side):
+		_foot.get_parent().remove_child(_foot)
+		(_side if low else _parts).add_child(_foot)
+		_parts.vertical = not low
+		_parts.add_theme_constant_override("separation", int((18 if low else 10) * K.S))
+		for c in [_top_sc, _sc]:
+			c.size_flags_vertical = Control.SIZE_EXPAND_FILL if low else Control.SIZE_FILL
+		_fit.call_deferred()
+	_top_sc.custom_minimum_size.y = 0.0 if low else _top.get_combined_minimum_size().y
+
 # The list as tall as its rows, up to three rows (then it scrolls); "All N beasts" while some are hidden.
 func _fit() -> void:
 	var cap := minf(get_viewport_rect().size.y * 0.45, 3 * 128 * K.S)
@@ -300,7 +336,7 @@ func _fit() -> void:
 	var fresh := _tiles.get_children().filter(func(c): return not c.is_queued_for_deletion())
 	var rows := ceili(fresh.size() / 3.0)
 	var tile_h: float = (fresh[0] as Control).get_combined_minimum_size().y if fresh.size() else 0.0
-	_sc.custom_minimum_size.y = minf(rows * tile_h + maxi(0, rows - 1) * 8 * K.S, cap)
+	_sc.custom_minimum_size.y = 0.0 if not _parts.vertical else minf(rows * tile_h + maxi(0, rows - 1) * 8 * K.S, cap)
 	_more.visible = not _all and _q == "" and _group().size() > _shown().size()
 	_form_line()
 	var ml: Label = _more.find_children("*", "Label", true, false)[0]

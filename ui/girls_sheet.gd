@@ -132,13 +132,13 @@ func _place() -> void:
 	var w := W * K.S
 	if all:
 		var vs := get_viewport_rect().size
-		_panel.position = Vector2(2, 2) * K.S
-		_panel.size = vs - Vector2(4, 4) * K.S
+		_panel.position = Vector2(2, 2) * K.S + Vector2(0, K.top_bar)  # (her tabs and Close under the "Update needed" bar)
+		_panel.size = vs - Vector2(4, 4) * K.S - Vector2(0, K.top_bar)
 	else:
 		_panel.position = Vector2(span.y - w - 8 * K.S, top)
 		_panel.size = Vector2(w, mv.size.y - top - 8 * K.S)
 		mv.avoid = Rect2(_panel.position, _panel.size)
-	_laid = [mv.size, mv.rail_rect(), mv.column_rect(), top]
+	_laid = [mv.size, mv.rail_rect(), mv.column_rect(), top, K.top_bar]
 
 func _process(dt: float) -> void:
 	if is_queued_for_deletion():
@@ -146,7 +146,7 @@ func _process(dt: float) -> void:
 	if not is_instance_valid(pt) or pt.is_queued_for_deletion() or not pt.seats.has(key) or not is_instance_valid(mv) or not mv.is_visible_in_tree():
 		close()
 		return
-	if [mv.size, mv.rail_rect(), mv.column_rect(), mv._dock_top()] != _laid:
+	if [mv.size, mv.rail_rect(), mv.column_rect(), mv._dock_top(), K.top_bar] != _laid:
 		_place()
 	_tick -= dt
 	if _tick > 0.0:

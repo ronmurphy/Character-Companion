@@ -25,6 +25,8 @@ var _modes: HBoxContainer
 var _go: Control
 var _go_l: Label
 var _lift: MarginContainer
+var _mid: BoxContainer
+var _hint: Label
 var _sent := false
 var _quit_back := true
 
@@ -62,7 +64,13 @@ func setup(theme: Dictionary, character: Dictionary, done: Callable, start_mode 
 	add_child(dim)
 	K.on_tap(dim, close)
 	var hp: Dictionary = Rules.compute(ch).hitPoints
+	var all := K.VB(10)
+	_mid = BoxContainer.new()
+	_mid.add_theme_constant_override("separation", int(10 * K.S))
+	all.add_child(_mid)
 	var v := K.VB(10)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mid.add_child(v)
 	var nm := str((ch.get("identity", {}) as Dictionary).get("name", "")) if ch.get("identity") is Dictionary else ""
 	v.add_child(K.L("%sHP %d / %d%s" % [(nm + " · ") if nm != "" else "", int(hp.current), int(hp.max), ("  ·  +%d temp" % int(hp.temp)) if int(hp.temp) > 0 else ""],
 		t.fb, 15, t.text))
@@ -82,19 +90,21 @@ func setup(theme: Dictionary, character: Dictionary, done: Callable, start_mode 
 	v.add_child(_types)
 	var grid := GridContainer.new()
 	grid.columns = 3
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", int(8 * K.S))
 	grid.add_theme_constant_override("v_separation", int(8 * K.S))
 	for k in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "d"]:
 		grid.add_child(_key(k))
-	v.add_child(grid)
+	_mid.add_child(grid)
 	_go_l = K.L("", t.fb, 17, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER)
 	_go = K.P({"fill": t.accent, "radius": 24}, _go_l, [16, 12, 16, 12])
 	_go.name = "PadGo"
 	_go.mouse_filter = Control.MOUSE_FILTER_STOP
 	K.on_tap(_go, _apply)
-	v.add_child(_go)
-	v.add_child(K.L("Or dice with the d key: 4d6 is rolled for you.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_CENTER))
-	var card := K.P(t.sheet, v, [20, 16, 20, 14])
+	all.add_child(_go)
+	_hint = K.L("Or dice with the d key: 4d6 is rolled for you.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_CENTER)
+	all.add_child(_hint)
+	var card := K.P(t.sheet, all, [20, 16, 20, 14])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	_lift = MarginContainer.new()
 	_lift.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -102,12 +112,21 @@ func setup(theme: Dictionary, character: Dictionary, done: Callable, start_mode 
 	_lift.add_theme_constant_override("margin_bottom", int(8 * K.S))
 	_lift.add_child(card)
 	add_child(_lift)
-	resized.connect(func():
-		var side := maxf(K.sheet_side(size.x), (size.x - 440 * K.S) / 2.0)
-		for s in ["left", "right"]:
-			_lift.add_theme_constant_override("margin_" + s, int(side)))
+	resized.connect(_shape)
+	_types.visibility_changed.connect(_shape)
+	_shape()
 	_fill()
 	return self
+
+# Low and wide (a phone on its side): the keys beside the rest, not under it. One over the other is taller than that
+# screen: the name was cut off, and Damage, Heal and Temp HP were under the "Update needed" bar.
+func _shape() -> void:
+	var room := size.y - K.top_bar
+	var low := size.x > size.y and size.x >= 560 * K.S and room < 500 * K.S
+	_mid.vertical = not low
+	_hint.visible = not low or (room >= 350 * K.S and not _types.visible)
+	for s in ["left", "right"]:
+		_lift.add_theme_constant_override("margin_" + s, K.sheet_side(size.x, 720.0 if low else 440.0))
 
 func _chip(text: String, on: bool, fn: Callable, nm := "") -> Control:
 	var p := K.P({"fill": Color(t.accent, 0.9) if on else Color(t.text, 0.05), "radius": 14, "border": Color(t.accent, 0.55), "bw": 1.0},
