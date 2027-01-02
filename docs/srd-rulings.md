@@ -31,6 +31,11 @@ Look here before reporting or changing one of these. A choice stands until the o
   before its check, so it isn't lost.
 - **Blindsight counts as seeing** (2027-01-01), both years, as far as it reaches: a Blinded creature with it still strikes at whoever leaves
   its reach, and still spoils a ranged attack beside it. Its own attacks keep Blinded's disadvantage.
+- **2024's Call Lightning goes by its cloud** (2027-01-02: "yes to the two rules adjustments"): "above yourself" is straight overhead, 60 ft round,
+  and the cloud stays where it was cast. Every bolt, the first and the later ones, lands within 60 ft of where the caster stood as they
+  cast it. Past that the app says so and refuses nothing (`core/area.gd cloud_words`). 2014's stays "a point you can see within range" (120 ft).
+- **2014's Lore bard, level 3** (2027-01-02, the same words): Expertise may go on one of the three skills the college gives at that level, so those
+  are asked first (`core/maker.gd asks`). One let go takes its Expertise along. No other class has the two at one level, either year.
 
 ## Our own reading, not the owner's choice yet
 

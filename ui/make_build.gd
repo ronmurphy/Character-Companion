@@ -652,6 +652,9 @@ func _ask_part(i: int, a: Dictionary, step: Dictionary) -> Array:
 			if now.size() > int(a.n):
 				now.pop_front()
 		Build.set_pick(step, a.key, now)
+		if a.key == "skills" and U.ag(step.picks, "expertise").size():  # a skill let go takes the Expertise put on it along
+			var left: Array = Maker._picked({}, {"picks": step.picks}, a)
+			step.picks.expertise = step.picks.expertise.filter(func(s): return s in left or not s in on + a.pick)
 		_read[a.key] = id
 		_level_win(i)
 	if a.key in ["style", "order", "blessed", "hunter"]:

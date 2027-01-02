@@ -4258,10 +4258,11 @@ func _miss_fx(what: String, type: String, from_id := "", to_id := "") -> void:
 	_hand.then(load("res://ui/hit_card.gd").attack_fx_line.bind(net, r, to_id, "miss"))
 
 # The area bar's first line: "Fireball · 8d6 fire · DEX DC 14, half on a save".
-func _area_title(sp: Dictionary) -> String:
+# dice: a later bolt's own ("4d10 lightning").
+func _area_title(sp: Dictionary, dice := "") -> String:
 	var pl := SrdSpells.plus_of(ch, sp)  # Ice Storm: "2d8 bludgeoning + 4d6 cold"
 	var dm = sp.computed.damage  # null: a condition only (Entangle)
-	var bits := [str(sp.name), str(dm.get("text", "") if dm is Dictionary else "").to_lower() + ((" + %s %s" % [str(pl.get("dice", "")), str(pl.get("type", "")).to_lower()]) if not pl.is_empty() else "")]
+	var bits := [str(sp.name), (dice if dice != "" else str(dm.get("text", "") if dm is Dictionary else "").to_lower()) + ((" + %s %s" % [str(pl.get("dice", "")), str(pl.get("type", "")).to_lower()]) if not pl.is_empty() else "")]
 	var sv := str(U.orv(sp.get("save"), ""))
 	if sv != "":
 		bits.append("%s DC %d%s" % [sv.substr(0, 3).to_upper(), int(U.orv(sp.computed.get("dc"), 0)), ", half on a save" if SrdSpells.half(sp) or ClassPlay.potent_cantrip(ch, sp, "save") else ""])
@@ -9008,6 +9009,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# A spell whose damage comes later (Web, Moonbeam) is placed too, to be drawn on every map; no
 	# damage goes with it (_send_area's later).
 	var place := {}
+	var cloud := {}  # 2024's Call Lightning: where its cloud is
 	var careful := Metamagic.upto(_cha_mod()) if "Careful" in meta else 0
 	# A condition on a failed save (data/in_app.json "save_cond", by the rules year), also when the
 	# spell's damage comes later (Web's burning webs; Duet's SRD gaps, 2026-12-20, #1). One with no damage
@@ -9067,6 +9069,10 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 				area.merge({"pick": true, "kept": "Healing Light"})
 			if nm == "Meteor Swarm":
 				area["title"] = "%s · point 1 of 4" % sp.name
+			if nm == "Call Lightning" and _rules() == "2024":
+				cloud = _cloud_here()
+				if cloud.size():
+					area["cloud"] = cloud
 			if careful > 0:
 				area["spare_by"] = "Careful Spell"
 			place = await AreaPlace.ask(get_tree(), t, area, Area.sculpt_max(ch, sp, at_level) + careful)
@@ -9830,6 +9836,10 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		i = _spell_again(i, sp)
 		if i >= 0:
 			ch.spells[i]["castAt"] = maxi(got, int(sp.level))
+			if cloud.size():
+				ch.spells[i]["cloud"] = cloud  # it stays there: the later bolts go by it (_bolt_place)
+			else:
+				ch.spells[i].erase("cloud")  # (an earlier casting's)
 			if SrdSpells.later_only(ch, str(sp.name)):
 				ch.spells[i]["castOn"] = _this_turn()
 		if sec.is_empty():
@@ -11295,7 +11305,13 @@ func roll_later(i: int, first := false) -> void:
 	# At a table: tick each creature it hits (several walk into Spirit Guardians at once), one roll.
 	var to := []
 	var net = _table()
-	if net != null and net.role != "" and not net.is_dm():
+	var place := await _bolt_place(i, sp, dice) if str(sp.name) == "Call Lightning" and _rules() == "2024" else {}
+	if place.has("cancel"):
+		return
+	if place.has("origin"):
+		var hid := _sightless()
+		to = (place.monsters + place.allies).filter(func(tk): return not hid.call(tk)).map(func(tk): return {"kind": "token", "id": str(tk.get("id", "")), "name": str(tk.get("name", ""))})
+	elif net != null and net.role != "" and not net.is_dm():
 		var r: Dictionary = await HealPick.ask(get_tree(), t, ch, ("%s · %s" if not first else "The %s you hold goes off first · %s") % [sp.name, dice], harm_reach(sp) if not smite_spell(sp) else _weapon_reach(), 99, true, 0, false, true, HealPick.reach_of(sp) > 0)
 		if r.has("cancel"):
 			return
@@ -11362,7 +11378,7 @@ func roll_later(i: int, first := false) -> void:
 		var Fight = load("res://core/fight.gd")
 		held = sent.filter(func(x): return Fight.holds_of(Fight.entry(net.fight, str(x.id)), str(sc.cond[0])).any(func(h): return str(U.dg(h, "by").get("spell", "")) == str(sp.name))).map(func(x): return str(x.id))
 	# Nobody the app can send it to (no table, someone not on the map): the player tells the DM.
-	var tell: bool = (sent.size() < to.size() or to.is_empty()) and not (net != null and net.role != "" and net.is_dm())
+	var tell: bool = (sent.size() < to.size() or to.is_empty()) and not place.has("origin") and not (net != null and net.role != "" and net.is_dm())
 	var tl := [["Damage: %s %s" % [rr[0], typ], dmg_col()]] + (em.lines as Array)
 	if sent.size():
 		tl.append(["Sent to the DM%s" % ("" if not saves or held.size() == sent.size() else (": each rolls its save" + (", but one it holds already" if held.size() else ""))), t.text2])
@@ -11380,6 +11396,11 @@ func roll_later(i: int, first := false) -> void:
 		net.log_put({"k": "later", "who": who, "name": str(sp.name), "rolled": int(rr[1]), "type": typ, "at": Time.get_unix_time_from_system()})
 	if int(rr[1]) > 0 and ItemPlay.broken_by(ch, "damage").size():
 		_status_saved.call_deferred()  # 2024: its damage now ends Invisibility too
+	if place.has("origin"):  # a bolt placed on the map lands as the cast's did
+		_lv_of[str(sp.name)] = lv
+		_send_area(sp, place, int(rr[1]), typ, {"save_ab": str(U.orv(sp.get("save"), "")), "dc": int(U.orv(sp.computed.get("dc"), 0)), "half": SrdSpells.half(sp),
+			"rolls": [CombatLog.roll("damage", "%s %s" % [rr[0], typ])]})
+		return
 	var by_save := saves
 	for x in sent:
 		saves = by_save and not str(x.get("id", "")) in held
@@ -11400,6 +11421,27 @@ func roll_later(i: int, first := false) -> void:
 			a["then"] = sc_then
 		if int(rr[1]) > 0:
 			_hand.then(net.send_attack.bind(a))
+
+# 2024's Call Lightning: its cloud is straight above whoever casts it, and stays there. {x, y, map} in squares, {} off the map.
+func _cloud_here() -> Dictionary:
+	var net = _table()
+	var tk: Dictionary = net.table_token(_my_token_id(net))
+	return {} if not tk.has("c") else {"x": Veils.mid(tk).x, "y": Veils.mid(tk).y, "map": str(net.shared_file)}
+
+# Where a later bolt of it lands, placed as the first was ({}: no map here, it's ticked in the list). With no range of its
+# own: the cloud was cast within it, and how far you've gone since doesn't matter. On another map there's no cloud to go by.
+func _bolt_place(i: int, sp: Dictionary, dice: String) -> Dictionary:
+	if not _area_wanted() or not _table().map_here():
+		return {}
+	var area := Area.of_spell(sp).merged({"range": 0, "title": _area_title(sp, ("%s %s" % [dice, str(U.orv(sp.computed.damage.get("type"), "")).to_lower()]).strip_edges())}, true)
+	var cloud := U.dg(ch.spells[i], "cloud")
+	if cloud.has("x") and str(cloud.get("map", "")) == str(_table().shared_file):
+		area["cloud"] = cloud
+	await _bring_map()
+	var place: Dictionary = await AreaPlace.ask(get_tree(), t, area, 0)
+	if place.has("skip"):
+		place = await MapStill.ask_area(get_tree(), t, ch, area)
+	return place if place.has("cancel") or place.has("origin") else {}
 
 # A growing spell (Delayed Blast Fireball) cast before and not gone off yet: held, or on the status row.
 func _bead_waits(n: String) -> bool:

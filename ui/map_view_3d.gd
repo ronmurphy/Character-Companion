@@ -4266,9 +4266,14 @@ func _build_area_place_3d(rec: Dictionary, ap, bench: Dictionary) -> void:
 	var far: bool = ap._far()
 	var edge := Color(0.62, 0.62, 0.65, 0.9) if far else Color(1.0, 0.60, 0.20, 0.95)
 	var caster: Dictionary = ap._caster()
+	var rings := []  # [middle, feet, colour]: the spell's range, and 2024's Call Lightning's cloud
 	if not caster.is_empty() and int(ap.spec.get("range", 0)) > 0 and not ap._from_self():
-		var cmid := Vector2(float(caster.get("c", 0)) + 0.5, float(caster.get("r", 0)) + 0.5)
-		var rr := float(ap.spec.range) / float(sq_ft)
+		rings.append([Vector2(float(caster.get("c", 0)) + 0.5, float(caster.get("r", 0)) + 0.5), float(ap.spec.range), Color(0.5, 0.72, 1.0, 0.55)])
+	if ap.spec.has("cloud"):
+		rings.append([Area.cloud_at(ap.spec), float(Area.CLOUD_FT), Area.CLOUD_RING])
+	for ring in rings:
+		var cmid: Vector2 = ring[0]
+		var rr: float = ring[1] / float(sq_ft)
 		var rng_m := TorusMesh.new()
 		rng_m.inner_radius = maxf(0.2, rr - 0.04)
 		rng_m.outer_radius = rr + 0.04
@@ -4277,7 +4282,7 @@ func _build_area_place_3d(rec: Dictionary, ap, bench: Dictionary) -> void:
 		var rmat := StandardMaterial3D.new()
 		rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		rmat.albedo_color = Color(0.5, 0.72, 1.0, 0.55)
+		rmat.albedo_color = ring[2]
 		var rmi := MeshInstance3D.new()
 		rmi.mesh = rng_m
 		rmi.material_override = rmat

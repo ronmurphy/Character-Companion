@@ -14,6 +14,21 @@ const Walls := preload("res://core/walls.gd")
 # cloud's 60 feet, which D&D Beyond's data and the words' first radius both give (Duet, 2026-12-23).
 const BY_NAME := {"Call Lightning": {"shape": "sphere", "size": 5}}
 
+# 2024's Call Lightning: the cloud is "above yourself", 60 ft round, and stays where it was cast; each bolt goes to a point
+# under it (the owner, 2027-01-02: straight overhead, and a word when it's past that, never a refusal). spec.cloud: its
+# middle, {x, y} in squares. Counted straight, as an area's squares are and as the ring is drawn. "": under it, or no cloud.
+const CLOUD_FT := 60
+const CLOUD_RING := Color(0.72, 0.55, 1.0, 0.8)
+
+static func cloud_words(spec: Dictionary, a: Dictionary, sq_feet: int) -> String:
+	if not (spec.get("cloud") is Dictionary) or a.is_empty():
+		return ""
+	var off := _corner(middle(a, sq_feet)).distance_to(cloud_at(spec)) * sq_feet
+	return "" if off <= CLOUD_FT + 0.01 else "Outside your storm cloud: %d ft from where you cast it (%d ft)" % [ceili(off - 0.01), CLOUD_FT]
+
+static func cloud_at(spec: Dictionary) -> Vector2:
+	return Vector2(float(spec.cloud.x), float(spec.cloud.y))
+
 # lv: the level it's cast at, for a radius that grows with it (Confusion, Fog Cloud).
 static func of_spell(sp: Dictionary, lv := 0) -> Dictionary:
 	if BY_NAME.has(str(sp.get("name", ""))):

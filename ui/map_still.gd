@@ -510,6 +510,11 @@ func _fit() -> void:
 		var ring := Rect2(_at(me_tok) - Vector2(rr, rr), Vector2(rr, rr) * 2.0).intersection(Rect2(Vector2.ZERO, Vector2(tex.get_size())))
 		if ring.has_area():
 			box = box.merge(ring)
+	if area_spec.has("cloud"):  # and 2024's Call Lightning's cloud
+		var cr := Vector2.ONE * float(Area.CLOUD_FT) / sq_feet
+		var under := Rect2(g0 + (Area.cloud_at(area_spec) - cr) * sq, cr * 2.0 * sq).intersection(Rect2(Vector2.ZERO, Vector2(tex.get_size())))
+		if under.has_area():
+			box = box.merge(under)
 	_scale = minf(size.x / box.size.x, size.y / box.size.y)
 	_off = size / 2.0 - box.get_center() * _scale
 
@@ -716,6 +721,8 @@ func _draw_area() -> void:
 	var rng := int(area_spec.get("range", 0))
 	if rng > 0 and not me_tok.is_empty() and not area_spec.get("from_self", false):
 		draw_arc(to.call(_mid_of(me_tok)), float(rng) / sq_feet * sq.x * _scale, 0, TAU, 96, Color(0.5, 0.7, 1.0, 0.6), 2.0 * K.S, true)
+	if area_spec.has("cloud"):
+		draw_arc(to.call(Area.cloud_at(area_spec)), float(Area.CLOUD_FT) / sq_feet * sq.x * _scale, 0, TAU, 96, Area.CLOUD_RING, 2.5 * K.S, true)
 	var edge := Color(0.6, 0.6, 0.6, 0.9) if area_far() else Color(1.0, 0.6, 0.2, 0.95)
 	var sqs = Area.squares(a, sq_feet)
 	if sqs != null:
@@ -778,6 +785,10 @@ func _placed(a: Dictionary, known: Callable) -> Dictionary:
 # It stops short at a wall this player sees (ui/area_place.gd says it too).
 func area_short() -> bool:
 	return area_now(MapShade.seen_part.bind(_shade)).get("short", false)
+
+# 2024's Call Lightning past its cloud, in words, or "" (ui/area_place.gd says it too).
+func area_cloudy() -> String:
+	return Area.cloud_words(area_spec, area_now(MapShade.seen_part.bind(_shade)), sq_feet)
 
 # The same, stopped by the map's walls (as ui/area_place.gd _walled): who's in it, and what's coloured.
 func _walled(known := Callable()) -> Dictionary:
@@ -1203,9 +1214,11 @@ func _count(chosen: Dictionary) -> void:
 	var far: bool = is_instance_valid(_pic) and _pic.area_far()
 	if is_instance_valid(_far_l):
 		var short: bool = not far and is_instance_valid(_pic) and _pic.area_short()
-		_far_l.visible = far or short
-		if short:
-			_far_l.text = load("res://ui/area_place.gd").WALL_WORDS
+		var cloudy: String = "" if far or not is_instance_valid(_pic) else _pic.area_cloudy()  # said only: Cast still works
+		_far_l.visible = far or short or cloudy != ""
+		_far_l.label_settings.font_color = t.accent if cloudy != "" else t.danger
+		if short or cloudy != "":
+			_far_l.text = "\n".join([load("res://ui/area_place.gd").WALL_WORDS if short else "", cloudy].filter(func(x): return x != ""))
 		if far:
 			_far_l.text = "Out of range: %d ft away (range %d ft). Tap nearer to aim it." % [_pic.area_away_ft(), int(_pic.area_spec.get("range", 0))]
 	if is_instance_valid(_cast_l):

@@ -236,6 +236,8 @@ func draw_on(c: Control) -> void:
 		var mid := _to_screen(Vector2(float(me.c) + 0.5, float(me.r) + 0.5))
 		var rr := float(spec.range) / _feet() * _sq_px()
 		c.draw_arc(mid, rr, 0, TAU, 96, Color(0.5, 0.7, 1.0, 0.55), 2.0 * K.S, true)
+	if spec.has("cloud"):  # 2024's Call Lightning: what its cloud covers
+		c.draw_arc(_to_screen(Area.cloud_at(spec)), float(Area.CLOUD_FT) / _feet() * _sq_px(), 0, TAU, 96, Area.CLOUD_RING, 2.5 * K.S, true)
 	var a := _shown()
 	var far := _far()
 	var edge := Color(0.6, 0.6, 0.6, 0.9) if far else Color(1.0, 0.6, 0.2, 0.95)
@@ -377,6 +379,9 @@ func _build_bar() -> void:
 		v.add_child(K.L("Out of range: %d ft away (%d ft)" % [_away_ft(), int(spec.range)], t.fb, 13, t.danger))
 	elif _shown().get("short", false):
 		v.add_child(K.L(WALL_WORDS, t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
+	var cloudy := "" if far else Area.cloud_words(spec, _shown(), _feet())  # said only: Cast still works
+	if cloudy != "":
+		v.add_child(K.L(cloudy, t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}))
 	var cancel := _btn("Cancel", false, func(): _finish({"cancel": true}))
 	var cast := _btn("Cast here", not far, func():
 		if far:
