@@ -6,6 +6,7 @@
 #   die (its faces, 20 without it).
 #   cancel (true: a Cancel beside Roll, for a roll that can still be taken back; the user, 2026-12-28: "no, wait, I
 #   don't want to do that").
+#   save (a saving throw's ability, "wis"): the DM's own ask for that save takes its place (drop_save).
 # True: Roll was tapped. False: closed (a tap outside, Back, Escape): the asker says what that means.
 # With their own dice the number pad (ui/roll_pad.gd) comes after Roll. The DM's rolls have no box, nor one that a card
 # asks for already (ui/save_ask.gd, check_ask.gd, death_saves.gd).
@@ -32,6 +33,7 @@ static func ask(tree: SceneTree, theme: Dictionary, more: Dictionary) -> bool:
 func setup(theme: Dictionary, more: Dictionary) -> Control:
 	t = theme if not theme.is_empty() else Themes.get_theme("obsidian")
 	name = "RollBox"
+	set_meta("save", str(more.get("save", "")))
 	add_to_group("cc_popup")  # the intro tour (ui/tour.gd) waits while it's open
 	K.full(self)
 	load("res://ui/hold_turn.gd").by(self)
@@ -108,6 +110,13 @@ func _unhandled_input(ev: InputEvent) -> void:
 	else:
 		return
 	get_viewport().set_input_as_handled()
+
+# The DM asks for the save this player has a box up for (they heard it said, and were quicker): one save, so the box goes.
+# It was left open under the DM's card, inviting a second roll (walkthrough, 2027-01-02).
+static func drop_save(tree: SceneTree, ab: String) -> void:
+	for b in tree.root.get_children():
+		if b.get_script() == load("res://ui/roll_box.gd") and not b.is_queued_for_deletion() and str(b.get_meta("save", "")) == ab:
+			b._answer(false)
 
 func _answer(go: bool) -> void:
 	if _sent:

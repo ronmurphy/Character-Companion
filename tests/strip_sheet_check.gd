@@ -224,6 +224,29 @@ func _upright(ch: Dictionary, at: int) -> void:
 	await process_frame
 	ok("upright: the Map screen is open over the sheet", TableMap.open_by(sh) == m and m.get_index() > sh.get_index())
 	ok("upright: the strip's actions go through this sheet", TU.pick_sheet(self, ch) == sh)
+	ok("upright: the map's over the sheet, so no glow round a name that isn't there", sh.remind([{"short": "Frightened of Prue: can't go closer", "key": "Frightened", "col": Color.RED}]) == false
+		and not sh.get_children().any(func(c): return c.has_meta("reminder")))
+	# The turn lock on the Spells page: there as the page is drawn, and it follows the table, after any number of redraws
+	# (every second one lost the timer: walkthrough, 2027-01-02).
+	var locked := func() -> Array: return [sh._locks.size(), sh._locks.filter(func(x): return is_instance_valid(x.c) and not x.c.is_queued_for_deletion() and x.c.modulate.a < 0.9).size()]
+	var was_tab: String = sh.tab
+	sh.tab = "Spells"
+	for n in 2:
+		net.frozen = true
+		sh.rebuild()
+		var at_once: Array = locked.call()
+		await process_frame
+		net.frozen = false
+		await create_timer(0.6).timeout
+		var opened: Array = locked.call()
+		net.frozen = true
+		await create_timer(0.6).timeout
+		var shut: Array = locked.call()
+		ok("redraw %d: the spells are locked at once, open when the table goes on, and lock again" % (n + 1), at_once[1] > 0 and opened[0] > 0 and opened[1] == 0 and shut[1] == shut[0], [at_once, opened, shut])
+	net.frozen = false
+	sh.tab = was_tab
+	sh.rebuild()
+	await process_frame
 	# A cast's message goes up, and then the strip grows its concentration line: the message is lifted with it (until the
 	# walkthrough of 2027-01-02 the strip lay over "Concentrating on Flaming Sphere").
 	var tu = TU.new()

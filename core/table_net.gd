@@ -4135,6 +4135,7 @@ func _hit_in(h: Dictionary) -> void:
 		if r.size() and h.get("told") is Dictionary:
 			load("res://ui/hit_card.gd").hit(get_tree(), ch, h.told)  # its damage hasn't been said yet
 		if r.is_empty():
+			load("res://ui/roll_box.gd").drop_save(get_tree(), sab)
 			var p = load("res://ui/save_ask.gd").new()
 			p.setup(th, ch, h, sab, b, get_tree())
 			get_tree().root.add_child(p)

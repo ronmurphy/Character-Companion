@@ -276,6 +276,7 @@ func rebuild() -> void:
 		"Gear": _page_gear(page)
 		"Notes": _page_notes(page)
 		"Map": pass
+	_refresh_locks()  # at once, not at the timer's first tick
 	page.add_child(K.gap(12))
 	if not area and not hide_nav:
 		vb.add_child(_bottom_nav())
@@ -356,6 +357,8 @@ func _level_check() -> void:
 # A reminder as this player's turn starts (ui/turn_ui.gd _flash_turn; the user's pick, 2026-12-24): their
 # name glows with a few words under it, 5 seconds. False when the name isn't on screen (the map covers it).
 func remind(rs: Array) -> bool:
+	if load("res://ui/table_map.gd").open_by(self) != null:
+		return false  # the upright Map is over it: the glow went round nothing there (walkthrough, 2027-01-02); the turn's bar says it
 	var who = find_child("WhoLine", true, false)
 	if who == null or not is_visible_in_tree() or not (who as Control).is_visible_in_tree():
 		return false
@@ -2485,7 +2488,9 @@ func _lockable(c: Control, kind: String, icon: Control = null, n := 0, a := {}) 
 		lk.visible = false
 		icon.add_sibling(lk)
 	_locks.append({"c": c, "kind": kind, "icon": icon, "lock": lk, "n": n, "a": a, "base": c.modulate})
-	if _lock_timer == null or not is_instance_valid(_lock_timer):
+	# A redraw only queues the old one to go: taken for alive, every second redraw was left with none, and its locks stayed as
+	# they were when the turn went on (walkthrough, 2027-01-02: the spells looked open on someone else's turn).
+	if not is_instance_valid(_lock_timer) or _lock_timer.is_queued_for_deletion():
 		_lock_timer = Timer.new()
 		_lock_timer.wait_time = 0.4
 		_lock_timer.autostart = true
@@ -3373,7 +3378,7 @@ func _d20(kind: String, ab: String, bonus: int, title := "", extra := "", more :
 	var must := _must or owed  # a roll that is owed has no Cancel
 	_must = false
 	_due_now = false
-	var asks := {"title": called, "cancel": not must, "sub": ("At %s · " % at if at != "" else "") + "d20" + (" %s %d" % ["+" if add > 0 else "−", absi(add)] if add != 0 else ""),
+	var asks := {"title": called, "save": ab if kind == "save" and not must else "", "cancel": not must, "sub": ("At %s · " % at if at != "" else "") + "d20" + (" %s %d" % ["+" if add > 0 else "−", absi(add)] if add != 0 else ""),
 			"note": "Fails on its own (%s)" % r.fail if str(r.fail) != "" else _two_said(r)}
 	var got := {}
 	while true:

@@ -306,6 +306,7 @@ CMD[dm_column]="CC_TABLE_PORTS=-19300 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/d
 CMD[turn_back]="$G -s res://tests/turn_back_check.gd -- \$D"
 CMD[clock]="CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/clock_check.gd -- \$D"
 CMD[bodies]="CC_TABLE_PORTS=-19310 CC_TABLE_CFG=\$D/t.cfg CC_AGENT_FILES=\$D/af $G -s res://tests/bodies_check.gd -- \$D"
+CMD[walk]="$G -s res://tests/walk_check.gd"
 CMD[tracker_b]="CC_TABLE_PORTS=-19080 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/tracker_b_check.gd -- \$D"
 CMD[ammo]="CC_TABLE_PORTS=-19220 CC_TABLE_CFG=\$D/t.cfg $G -s res://tests/ammo_check.gd -- \$D"
 CMD[free_wizard]="$G -s res://tests/free_wizard_check.gd"

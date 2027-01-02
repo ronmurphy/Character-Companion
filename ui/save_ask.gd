@@ -141,7 +141,7 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 		var s := str(a).to_lower()
 		if fx0.get("adv", []).any(func(w): return s.contains(str(w).to_lower())):
 			continue  # it always counts (2024's Danger Sense): on already, and said below
-		if s.contains(str(FULL.get(ab, ab)) + " saving") or s.begins_with("advantage on saving throws"):
+		if (s.contains(str(FULL.get(ab, ab)) + " saving") or s.begins_with("advantage on saving throws")) and _fits(s, h):
 			v.add_child(K.L(str(a), t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER, {"wrap": true}))
 	# What the conditions give this save (Restrained: a DEX save at disadvantage), picked to start.
 	if not ch.is_empty():
@@ -166,6 +166,28 @@ func setup(theme: Dictionary, ch: Dictionary, h: Dictionary, ab: String, bonus: 
 				_finish({"fail": true}))
 		v.add_child(give)
 	return _end(v)
+
+# An elf's "advantage on saving throws against being charmed", on the card of a save that frightens: left out when the card
+# knows what a fail does and the line is about another condition (walkthrough, 2027-01-02: there in gold, it looked meant).
+static func _fits(line: String, h: Dictionary) -> bool:
+	var conds: Array = Array(str(h.get("cond_fail", "")).split(", ", false))
+	for r in [h.get("rider"), h.get("rider", {}).get("then") if h.get("rider") is Dictionary else null, h.get("rider", {}).get("three") if h.get("rider") is Dictionary else null]:
+		if r is Dictionary:
+			conds += (r.get("conds", []) as Array) + (r.get("then", []) if r.get("then") is Array else [])
+	var about: Array = load("res://core/play.gd").CONDITIONS.filter(func(c): return line.contains(str(c).to_lower()))
+	return conds.is_empty() or about.is_empty() or about.any(func(c): return str(c) in conds)
+
+# It comes by itself, so for a moment a tap meant for what was on the screen before does nothing: the player's own "Roll"
+# landed on "I rolled" (walkthrough, 2027-01-02).
+const SETTLE := 0.4
+
+func _ready() -> void:
+	var guard := Control.new()
+	guard.name = "Settle"
+	K.full(guard)
+	guard.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(guard)
+	get_tree().create_timer(SETTLE).timeout.connect(guard.queue_free)
 
 # The dim screen under the card, and the card's column to fill.
 func _begin() -> VBoxContainer:
