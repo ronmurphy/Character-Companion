@@ -122,7 +122,7 @@ each was read. Rules with a section of their own (light, travel, spellcasting, m
 |---|---|---|---|---|---|
 | Area of effect: a place with Total Cover from its point of origin isn't in it | p. 102 | p. 177 | `core/area.gd walled`, on the map and in the list of who's in it ([section 10](10-spellcasting.md)) | spellcasting | **fixed** |
 | Cover, half and three-quarters: AC and DEX saves | p. 96 | p. 179 | `core/cover.gd`, `core/table_net.gd save_cover` | cover | right |
-| Passive Perception: 10 + the bonus, 5 for advantage or disadvantage | p. 78 | p. 186 | `core/engine.gd _passive_edge` | srd_making | right |
+| Passive Perception: 10 + the bonus, 5 for advantage or disadvantage | p. 78 | p. 186 | `core/engine.gd _passive_edge`; a spell on you counts too: Enhance Ability, Foresight (2027-01-02) | srd_making, duet02_spells | **fixed** |
 | Initiative; Surprise: 2014 no first turn, 2024 disadvantage | p. 90 | p. 184, 189 | `core/fight.gd`, `ui/turn_ui.gd` | surprise | right |
 | Initiative score instead of a roll (the DM's option) |  | p. 184 |  |  | **missing**: No choice to use 10 + the initiative bonus (5 more with advantage, 5 less with disadvantage) in place of rolling, for monsters or players; the score is only printed on the stat block. [S · rare · initiative] |
 | Improvised weapons: 1d4, no proficiency, 20/60 ft | p. 64–65 | p. 183 | "Improvised Weapon" can be added from Add an item: 1d4, thrown 20/60, no proficiency, both years; the damage type stays the DM's: `core/srd_items.gd`, `core/engine.gd` | gear_in_use | **fixed** (seen 2026-12-27) |

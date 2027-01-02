@@ -5,7 +5,7 @@ extends "res://tests/monster_magic_check.gd"
 
 const Cast := preload("res://core/monster_cast.gd")
 const DmCast := preload("res://ui/dm_cast.gd")
-const CASTS := 97
+const CASTS := 101
 const Lasting := preload("res://core/lasting.gd")
 
 func _run() -> void:
@@ -21,6 +21,7 @@ func _run() -> void:
 	await _by_day()
 	await _turn()
 	await _leaves()
+	await _by_hp()
 	mv.queue_free()
 	await _frames()
 	net.fight = {}
@@ -301,6 +302,33 @@ func _hits(key: String, y: String, n: String) -> Dictionary:
 	Fight.entry(net.fight, "eri").erase("mast")
 	DmCard._put_on(net, gob, goes.get("put", {}), "eri", "hit-" + n)
 	return goes
+
+# A lich's Disintegrate and 2024's Power Word Kill on a player: what their hit points make of it (Duet, 2027-01-02, 14).
+func _by_hp() -> void:
+	net.fight.cur = "g1"
+	for x in [["2014", "Disintegrate"], ["2014", "Power Word Kill"], ["2024", "Power Word Kill"]]:
+		for g in Cast.of(Monsters.stats("lich", x[0])):
+			for sp in g.spells:
+				if str(sp.name) != x[1]:
+					continue
+				fresh("lich", x[0])
+				net.turn = {}
+				level_tap(str(g.key))
+				await press(Cast.said(sp, x[0], int(g.level)))
+				var l: Array = state().lines.map(func(r): return r[0])
+				if x[1] == "Disintegrate":
+					ok("2014 Disintegrate on a player: dust at 0 hit points, said", has_word(l, "it's dust") and state().has("send"), l)
+				else:
+					ok("%s Power Word Kill: %s" % [x[0], "100 or fewer, they die, nothing to send" if x[0] == "2024" else "its words say it all"], has_word(l, "100 or fewer, so they die") == (x[0] == "2024"), l)
+	net.sheets["dev1"].hp.base = 200
+	for g in Cast.of(Monsters.stats("lich", "2024")):
+		for sp in g.spells:
+			if str(sp.name) == "Power Word Kill":
+				fresh("lich", "2024")
+				level_tap(str(g.key))
+				await press(Cast.said(sp, "2024", int(g.level)))
+				ok("…over 100: the damage", has_word(state().lines.map(func(r): return r[0]), "more than 100, so it's the damage"), state().lines)
+	net.sheets["dev1"].hp.base = 40
 
 func _leaves() -> void:
 	fresh("lich")

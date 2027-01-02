@@ -25,6 +25,8 @@ const U := preload("res://core/util.gd")
 const MapShade := preload("res://ui/fx/map_shade.gd")
 const Edition := preload("res://core/edition.gd")
 const Fight := preload("res://core/fight.gd")
+const Effects := preload("res://core/effects.gd")
+const ItemRules := preload("res://core/item_rules.gd")
 const Shine := preload("res://core/shine.gd")
 const Veils := preload("res://core/veils.gd")
 
@@ -80,6 +82,13 @@ static func _cantrip(ch: Dictionary) -> Dictionary:
 
 # Why it can't be lit now (the turn lock), or "".
 static func _why(net, ch: Dictionary, cost: String) -> String:
+	if cost == "cast":  # what casting it checks, as from the sheet (ui/sheet.gd _no_casting)
+		var no := Effects.no_casting(ch, "Light", _cantrip(ch))
+		if no != "":
+			return no
+		var worn := ItemRules.untrained(ch, [], true)
+		if worn != "":
+			return "You can't cast spells while wearing %s: you're not trained with it. Take it off first (Gear)." % worn
 	return "" if cost == "" else net.act_block(cost, 0, {"spell": _cantrip(ch)} if cost == "cast" else {})
 
 # Lit in a fight, on your turn: what it takes is spent, and the history says so.
@@ -188,12 +197,19 @@ func _build(ch: Dictionary, net, rect: Rect2, after: Callable) -> void:
 			net.light_my_token(k, str(g.name))
 			_spend(net, ch, cost, str(g.name))
 			if cost == "cast":  # the Light cantrip, cast here: as the sheet's cast says it (ui/sheet.gd _lit_in_fog)
+				# What casting ends, as from the sheet: hiding, an Invisibility.
+				var said: Array = load("res://core/reactions.gd")._ended(ch, {"kind": "spell", "i": U.ag(ch, "spells").find(_cantrip(ch))}, 0) if not _cantrip(ch).is_empty() else []
+				if said.size():
+					net._saved()
+					net._tell_sheets(0)
 				for tk in net.table_tokens():
 					if tk is Dictionary and net._mine_tk(tk):
 						var foggy: String = load("res://core/spell_light.gd").fog_words(net.host_rec(), Veils.mid(tk))
 						if foggy != "":
-							net.say("light", foggy, net.read_secs(foggy))
+							said.append(foggy)
 						break
+				if said.size():
+					net.say("light", " ".join(said), net.read_secs(" ".join(said)))
 			queue_free()
 			if after.is_valid():
 				after.call())

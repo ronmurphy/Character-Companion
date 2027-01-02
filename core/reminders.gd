@@ -63,9 +63,9 @@ static func by(net, e: Dictionary, cond: String, hide := {}) -> Dictionary:
 		return {"id": "", "name": "", "spell": spell} if spell != "" else {}
 	return {"id": id, "name": "something" if hide.has(id) else short_name(str(who.get("name", "?"))), "spell": spell}
 
-# Who charmed or frightened it, {id, name}: {} when the app doesn't know, or a paladin's aura holds it off for now.
+# Who charmed or frightened it, {id, name}: {} when the app doesn't know, or they're immune to it (an aura, Heroism).
 static func from_whom(net, e: Dictionary, cond: String, hide := {}) -> Dictionary:
-	if e.is_empty() or Fight._cond_of(e, cond).is_empty() or (str(e.get("dev", "")) == net.my_id() and Play.aura_no(net.ch, cond) != ""):
+	if e.is_empty() or Fight._cond_of(e, cond).is_empty() or (str(e.get("dev", "")) == net.my_id() and Play.immune_to(net.ch, cond) != ""):
 		return {}
 	var b := by(net, e, cond, hide)
 	return b if str(b.get("id", "")) != "" else {}
@@ -199,12 +199,18 @@ static func of(net, e: Dictionary, me := false, hide := {}) -> Array:
 	var out := []
 	var put := func(key: String, short: String, long: String, tone := "warn"):
 		out.append({"key": key, "short": short, "long": long, "tone": tone})
-	# In a paladin's Aura of Courage or Devotion (core/play.gd aura_no) the condition does nothing for now.
+	# In a paladin's Aura of Courage or Devotion, or immune by something else (core/play.gd immune_to), the condition does
+	# nothing for now.
 	var calm := func(n: String) -> bool:
 		var by_aura := str(Play.aura_no(net.ch, n)) if me and net.ch is Dictionary else ""
-		if by_aura != "" and not cond.call(n).is_empty():
-			put.call(n, "%s: not in %s" % [n, by_aura], "%s: it does nothing to you while you're in %s." % [n, by_aura])
-		return by_aura != ""
+		if by_aura != "":
+			if not cond.call(n).is_empty():
+				put.call(n, "%s: not in %s" % [n, by_aura], "%s: it does nothing to you while you're in %s." % [n, by_aura])
+			return true
+		var no := str(Play.immune_to(net.ch, n)) if me and net.ch is Dictionary else ""
+		if no != "" and not cond.call(n).is_empty():
+			put.call(n, "%s: immune" % n, "%s: it does nothing to you, you're immune to it (%s)." % [n, no])
+		return no != ""
 	# The whole turn gone: nothing else matters.
 	for n in ["Unconscious", "Petrified", "Paralyzed"] + (["Stunned"] if y != "2024" else []):
 		var c: Dictionary = cond.call(n)

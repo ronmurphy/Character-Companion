@@ -21,9 +21,10 @@ const ABS := {"str": "strength", "dex": "dexterity", "con": "constitution", "int
 # (no effect at all): those kinds. only: a spell for one kind. max: its most damage, on a failed save.
 # fight: it has advantage while you're fighting it. dull: nothing at that Intelligence or lower. int: nothing
 # at that or higher. "inorganic", "shapechanger", "charm-proof", "poison-proof",
-# "tireless", "elf", "big" and "huge" are read by _is.
+# "tireless", "elf", "big", "huge" and "gargantuan" are read by _is.
 const KINDS := {
 	"Animal Friendship": {"both": {"only": "beast"}, "2014": {"only": "beast", "int": 4}},
+	"Arcane Hand": {"2024": {"none": ["gargantuan"]}},
 	"Blight": {"2014": {"none": ["undead", "construct"], "dis": ["plant"], "max": ["plant"]}, "2024": {"fail": ["plant"]}},
 	"Charm Monster": {"2024": {"fight": true}},
 	"Charm Person": {"both": {"only": "humanoid", "fight": true}},
@@ -53,6 +54,7 @@ const KINDS := {
 	"Suggestion": {"2014": {"none": ["charm-proof"]}},
 	"Sunbeam": {"2014": {"dis": ["undead", "ooze"]}},
 	"Sunburst": {"2014": {"dis": ["undead", "ooze"]}},
+	"Telekinesis": {"2024": {"none": ["gargantuan"]}},
 	"True Polymorph": {"2014": {"none": ["shapechanger"]}}}
 
 # "Made of inorganic material such as stone, crystal, or metal" (2014 Shatter), not "made of flesh" (2014
@@ -85,6 +87,8 @@ static func _is(st: Dictionary, what: String) -> bool:
 			return str(st.get("size", "")).to_lower().get_slice(" ", 0) in ["large", "huge", "gargantuan"]
 		"huge":  # "a Large or smaller creature"
 			return str(st.get("size", "")).to_lower().get_slice(" ", 0) in ["huge", "gargantuan"]
+		"gargantuan":  # "a Huge or smaller creature"
+			return str(st.get("size", "")).to_lower().get_slice(" ", 0) == "gargantuan"
 		"poison-proof":
 			return str(st.get("immune", "")).to_lower().contains("poison") or str(st.get("cond_immune", "")).to_lower().contains("poisoned")
 	return RegEx.create_from_string("\\b%ss?\\b" % what).search(ty) != null  # ("swarm of Tiny beasts")
@@ -150,9 +154,9 @@ static func of(st: Dictionary, conds: Array, ab: String, how := {}) -> Dictionar
 			out.none = true
 			out.why = "%s does nothing to it: its Intelligence is %d" % [spell, _int(st)]
 		for x in k.get("none", []):
-			if _is(st, x):
+			if _is(st, x) and not (x == "gargantuan" and ab == ""):  # (with no save: Arcane Hand's fist, which hits any size)
 				out.none = true
-				out.why = "%s has no effect on %s" % [spell, {"undead": "undead", "construct": "constructs", "inorganic": "what isn't flesh", "charm-proof": "one that can't be charmed", "shapechanger": "a shapechanger", "huge": "one bigger than Large"}.get(x, x)]
+				out.why = "%s has no effect on %s" % [spell, {"undead": "undead", "construct": "constructs", "inorganic": "what isn't flesh", "charm-proof": "one that can't be charmed", "shapechanger": "a shapechanger", "huge": "one bigger than Large", "gargantuan": "one bigger than Huge"}.get(x, x)]
 		for x in k.get("fail", []):
 			if _is(st, x):
 				out.sure = -1

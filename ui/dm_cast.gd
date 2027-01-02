@@ -623,6 +623,12 @@ static func cast(mv, tk: Dictionary, st: Dictionary, state: Dictionary, g: Dicti
 			state.lines.append([str(a.desc).get_slice("one target. ", 1) if a.has("hit") else str(a.desc), 11, mv.t.text2])
 		elif a.has("rec") and not a.has("dmg"):
 			state.lines.append([str(a.desc).substr(str(a.desc).find(". ") + 2), 11, mv.t.text2])
+		# On a player: what its damage alone doesn't say (on a creature, ui/hit_card.gd _by_hp and the DM's own eyes do).
+		var on_hp: Dictionary = card.target_info(mv, state)
+		if str(a.name) == "Disintegrate" and on_hp.size():
+			state.lines.append([str(a.rec.note), 13, mv.t.text])
+		elif str(a.name) == "Power Word Kill" and year == "2024" and on_hp.size():
+			state.lines.append(["%s has %d hit points: %s" % [str(state.get("target", "It")), int(on_hp.hp), "100 or fewer, so they die: no damage to send." if int(on_hp.hp) <= 100 else "more than 100, so it's the damage."], 13, mv.t.text])
 		if in_it:
 			state.lines.append(["The turn order asks: %s." % lasts_said(a, year), 13, mv.t.text])
 		if a.has("late") and not again:

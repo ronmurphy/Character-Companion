@@ -347,7 +347,8 @@ static func own_scores(ch: Dictionary) -> Dictionary:
 static func _check_trouble(ch: Dictionary) -> String:
 	if not Edition.is_2024(ch) and exhaustion_of(ch) >= 1:
 		return "Exhaustion %d" % exhaustion_of(ch)
-	return "Poisoned" if U.ag(U.dg(ch, "state"), "conditions").any(func(c): return c is Dictionary and str(c.get("name")) == "Poisoned") else ""
+	var ill: bool = U.ag(U.dg(ch, "state"), "conditions").any(func(c): return c is Dictionary and str(c.get("name")) == "Poisoned")
+	return "Poisoned" if ill and load("res://core/play.gd").immune_to(ch, "Poisoned") == "" else ""
 
 # A passive score's 5 more with advantage on the check, 5 less with disadvantage, neither with both (SRD
 # 5.1 page 78, "Passive Checks"; SRD 5.2 page 186, "Passive Perception"). An advantage that's only for some
@@ -358,10 +359,12 @@ static func _passive_edge(ch: Dictionary, x: Ctx, id: String, trouble: String) -
 	var dis: Array = x.find("disadvantage", id).filter(func(m): return not some.call(m)).map(func(m): return x.src(m))
 	if trouble != "":
 		dis.append(trouble)
+	var ab := "int" if id == "investigation" else "wis"  # what's on you now: Enhance Ability, Foresight
+	dis.append_array(ItemPlay.adv_for(ch, "check", ab, "dis"))
 	var out := []
 	for m in adv.filter(some):
 		out.append({"label": "%s: 5 more %s" % [x.src(m), str(m.restriction)], "value": 0})
-	var all: Array = adv.filter(func(m): return not some.call(m)).map(func(m): return x.src(m))
+	var all: Array = adv.filter(func(m): return not some.call(m)).map(func(m): return x.src(m)) + ItemPlay.adv_for(ch, "check", ab)
 	# (A PDF read before this had the same 5 as its own correction, core/import_pdf.gd.)
 	if x.find("bonus", "passive-" + id).any(func(m): return int(U.num(m.get("value"))) == 5 and str(m.get("from", "")) == PDF_FROM):
 		all = []
@@ -1369,7 +1372,7 @@ static func carrying(ch: Dictionary, strength: int) -> Dictionary:
 		"Large": mult = 2.0
 		"Huge": mult = 4.0
 		"Gargantuan": mult = 8.0
-	var cap: float = strength * 15 * mult
+	var cap: float = strength * 15 * mult * (2 if ItemPlay._with(ch, "carry") != "" else 1)  # 2014's Bull's Strength: "carrying capacity doubles"
 	var carried: float = round((items_w + coin_w) * 100.0) / 100.0
 	var rule: String = {"on": "standard", "off": "none"}.get(Edition.weigh, str(gr.get("encumbrance", "standard")))  # the table's (a house rule), else the sheet's
 	var status := "ok"

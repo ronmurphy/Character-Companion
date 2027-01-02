@@ -29,7 +29,7 @@ Checks are the names `tests/all.sh` takes. Combat's own rules are section 9; the
 | A monster's check: its conditions | p. 76 | p. 7 | `core/checks.gd monster_bad`: from its card and at a door | checks_combat | **fixed** |
 | Real dice at a door: disadvantage said | p. 76 | p. 7 | `core/checks.gd player_mode` | checks_combat | **fixed** |
 | Contests: the higher total; a tie changes nothing | p. 77 | (gone) | `core/grapple.gd player_wins`; others at the table | grapple | right |
-| Passive checks: 10 and the bonus, 5 more or less | p. 78–79, 81 | p. 186 | `core/engine.gd _passive_edge` | srd_making | right |
+| Passive checks: 10 and the bonus, 5 more or less | p. 78–79, 81 | p. 186 | `core/engine.gd _passive_edge`; a spell on you counts too: Enhance Ability, Foresight (2027-01-02) | srd_making, duet02_spells | **fixed** |
 | Working together: advantage; only what you could try alone (a lock: thieves' tools) | p. 79 | | `core/help_out.gd`, `ui/help_out.gd` | help, help_out | right |
 | Help on a check: a skill or tool you're proficient in | | p. 10, 183 | The same | help, help_out | right |
 | The DM asks for a check: a skill or an ability, its DC shown or hidden | p. 77–79 | p. 6–9 | "Call a save", Check (`ui/save_call.gd`); `core/check_call.gd`, `ui/check_ask.gd`, `ui/check_card.gd` | check_call, check_call_unit | **fixed** |
