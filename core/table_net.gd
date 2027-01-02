@@ -6851,10 +6851,13 @@ var walk := {}
 func walk_on() -> bool:
 	return walk.get("on", false) == true
 
-# The players taking turns: at the table (not away), not the DM, not in the fight; in the players'
-# order. Each device works it out the same from the list and the fight.
-func walk_order() -> Array:
-	return party_list().filter(func(d): return not (in_fight() and ([fight] + held).any(func(f): return _dev_in(f, d))))
+# The players taking turns: at the table, not the DM, not in the fight; in the party's order. Someone away
+# (their phone asleep, another app) keeps their place and their move: the table waits, or the DM's Next
+# passes it on (game night, 2027-01-01: looking at another app lost them their turn). Each device works it
+# out the same from the list and the fight.
+# with_away false: those who can move now (Speed without Turns waits for nobody who's away).
+func walk_order(with_away := true) -> Array:
+	return party_list(with_away).filter(func(d): return not (in_fight() and ([fight] + held).any(func(f): return _dev_in(f, d))))
 
 # ---------- The party's order (the user, 2026-12-21: "we can give the DM a small modal with the player
 # tokens, and a number per player, sequential, the DM can click to assign the order (the players can
@@ -6948,7 +6951,7 @@ func walk_mover() -> String:
 	if cur in order:
 		return cur
 	# Who was taking turns when it became theirs (they may have left the table since).
-	var all: Array = players().map(func(pl): return str(pl.get("id", "")))
+	var all: Array = party_list(true)
 	if not (cur in all) and walk.get("seen") is Array:
 		all = walk.seen
 	var at := all.find(cur)
@@ -7059,6 +7062,10 @@ func _between_drop() -> void:
 		_send_players()
 		_walk_here()
 
+# Whether they're away now (the bar's "z"): their move waits for them.
+func walk_away(dev: String) -> bool:
+	return players().any(func(pl): return str(pl.get("id", "")) == dev and pl.get("away", false) == true)
+
 func walk_name(dev := "") -> String:
 	var d := dev if dev != "" else walk_mover()
 	for pl in players():
@@ -7141,7 +7148,7 @@ func _walk_apply(from: String, op: String, dev: String) -> void:
 		"pace_done":  # a player, Speed without Turns: done moving this round
 			if pace_on() and not walk_on() and not frozen and from in walk_order() and not (from in pace.done):
 				pace.done.append(from)
-				if walk_order().all(func(d): return d in pace.done):
+				if walk_order(false).all(func(d): return d in pace.done):
 					_pace_next()
 		"pace_next":  # the DM: everyone's speed again
 			if dm_ok and pace_on() and not walk_on():
@@ -7275,7 +7282,7 @@ func _pace_next() -> void:
 func _pace_check() -> bool:
 	if role != "host" or not pace_on() or walk_on():
 		return false
-	var order := walk_order()
+	var order := walk_order(false)
 	var was := JSON.stringify(pace)
 	pace.done = (pace.get("done", []) as Array).filter(func(d): return d in order)
 	if order.size() and order.all(func(d): return d in pace.done):
@@ -10917,6 +10924,8 @@ func _host_message(id: int, m: Dictionary) -> void:
 				p.state = "waiting"
 				_send_to(p, {"t": "wait", "table": table_name})
 				var was_away := away.has(p.device)
+				if was_away:
+					TrailLog.add("away: %s is back" % p.char)
 				away.erase(p.device)
 				if p.get("test", false):
 					let_in(id, true)
@@ -11155,12 +11164,14 @@ func _host_message(id: int, m: Dictionary) -> void:
 				_dm_tokens(m.get("set", []) if m.get("set") is Array else [], m.get("gone", []) if m.get("gone") is Array else [], m.get("order", []) if m.get("order") is Array else [])
 		"away":
 			p.away = true
+			TrailLog.add("away: %s (another app, or the screen off)" % p.get("char", "?"))
 			_send_players()
 			_send_tokens()
 			map_changed.emit()
 			changed.emit()
 		"here":
 			p.away = false
+			TrailLog.add("away: %s is back" % p.get("char", "?"))
 			for nm in _note_wait.get(str(p.device), []):
 				_send_to(p, nm)  # what waited while the phone slept (a spell on them, a save to roll)
 			_note_wait.erase(str(p.device))
@@ -11388,7 +11399,9 @@ func _drop(id: int) -> void:
 	if was_in and not p.get("said_bye", false):
 		# Asleep, another app, or gone quiet: their spot is kept a while (token stays, marked).
 		var said: bool = p.get("away", false)
-		away[str(p.device)] = {"char": str(p.char), "name": str(p.name), "cls": str(p.get("cls", "")), "until": Time.get_ticks_msec() + (AWAY_SAID_MS if said else AWAY_QUIET_MS), "said": said}
+		var now := Time.get_ticks_msec()
+		away[str(p.device)] = {"char": str(p.char), "name": str(p.name), "cls": str(p.get("cls", "")), "until": now + (AWAY_SAID_MS if said else AWAY_QUIET_MS), "most": now + AWAY_SAID_MS, "said": said}
+		TrailLog.add("away: %s %s" % [p.char, "asleep, the connection closed" if said else "went quiet"])
 		if not said:
 			say("left", "%s (%s) went quiet. Keeping their spot for a few minutes." % [p.char, p.name], 6)
 		_send_players()
@@ -11402,6 +11415,28 @@ func _drop(id: int) -> void:
 		_send_tokens()  # their token goes from the others' maps
 		map_changed.emit()
 	changed.emit()
+
+# The host: the spots kept long enough. One who only went quiet (a PC, a Wi-Fi that drops) has 3 minutes, but in a
+# fight, or with Turns on, as long as a phone asleep: their token going took them out of the fight, and their turn
+# with it (game night, 2027-01-01).
+func _away_tick(now: int) -> void:
+	for d in away.keys():
+		if now <= int(away[d].until):
+			continue
+		var most := int(away[d].get("most", 0))
+		if now < most and _spot_kept(str(d)):
+			away[d].until = mini(now + 10000, most)
+			continue
+		var nm := str(away[d].name)  # "" for one the saved fight kept a spot for
+		say("left", "%s%s didn't come back. Their token is in \"Not here\"." % [away[d].char, (" (%s)" % nm) if nm != "" else ""], 6)
+		TrailLog.add("away: %s didn't come back" % away[d].char)
+		away.erase(d)
+		_send_players()
+		_send_tokens()
+		map_changed.emit()
+
+func _spot_kept(dev: String) -> bool:
+	return walk_on() or (in_fight() and ([fight] + held).any(func(f): return _dev_in(f, dev)))
 
 func _answer_finders() -> void:
 	while _udp != null and _udp.get_available_packet_count() > 0:
@@ -12731,14 +12766,7 @@ func _process(_d: float) -> void:
 		_answer_finders()
 		if ping:
 			_claim_tick()
-		for d in away.keys():
-			if now0 > int(away[d].until):
-				var nm := str(away[d].name)  # "" for one the saved fight kept a spot for
-				say("left", "%s%s didn't come back. Their token is in \"Not here\"." % [away[d].char, (" (%s)" % nm) if nm != "" else ""], 6)
-				away.erase(d)
-				_send_players()
-				_send_tokens()
-				map_changed.emit()
+		_away_tick(now0)
 		while _server != null and _server.is_connection_available():
 			var tcp := _server.take_connection()
 			var id := _next_peer

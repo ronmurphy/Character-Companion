@@ -3942,7 +3942,7 @@ func _moves_pop() -> void:
 	v.add_child(row.call("How far", "Free: any distance. Speed: up to each one's speed, with Reset", sc))
 	# The party's order (ui/party_order.gd; the user's pick B, 2026-12-21) and whether the fight's turns
 	# go by it: Initiative Roll (as always) | Order (the party first, in its order).
-	var names: Array = net.party_list().map(func(d): return net.walk_name(d))
+	var names: Array = net.party_list(true).map(func(d): return net.walk_name(d))
 	var oc := K.P({"fill": Color(t.accent, 0.12), "radius": 12, "border": t.accent, "bw": 1.0},
 		K.L((", ".join(names) if names.size() else "Nobody yet") + " ›", t.fb, 13, t.accent, HORIZONTAL_ALIGNMENT_CENTER, {"clip": true}), [10, 4, 10, 4])
 	oc.name = "OrderChip"

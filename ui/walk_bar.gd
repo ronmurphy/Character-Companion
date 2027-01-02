@@ -50,7 +50,7 @@ static func shows(net) -> bool:
 # What the line shows, to build it again when it changes (a move, Reset, Done).
 static func state_key(net) -> String:
 	var fk := [net.fight.get("id", ""), net.fight.get("round", 0), net.fight.get("cur", "")] if net.walk_by_rounds() else []
-	return JSON.stringify([net.walk, net.pace, net.free_turn.get("key", ""), net.free_turn.get("moved", 0), net.walk_order(), net.is_dm(), fk, net.porder, _steed_does(net)])
+	return JSON.stringify([net.walk, net.pace, net.free_turn.get("key", ""), net.free_turn.get("moved", 0), net.walk_order(), net.walk_order(false), net.is_dm(), fk, net.porder, _steed_does(net)])
 
 # Your steed's button here (the user, 2026-12-30: "add in to the bottom turn move if a steed is active, a dismount steed
 # button"): "off" while you ride it, "on" beside it, as the turn bar has in a fight (ui/turn_ui.gd _steed_chips), else "".
@@ -99,6 +99,16 @@ static func _reset_chip(net, t: Dictionary, put_back: Callable) -> Control:
 			put_back.call(int(sq[0]), int(sq[1])))
 	return rs
 
+# Away (their phone asleep, another app): a small z after the name, as their token has on the map.
+static func _name(net, d: String) -> String:
+	return net.walk_name(d) + (" z" if net.walk_away(d) else "")
+
+# "Eri's move", "Eri's move · away".
+static func _whose(net, now: String) -> String:
+	return "%s's move%s" % [net.walk_name(now), " · away" if net.walk_away(now) else ""]
+
+const AWAY_DM := "They're away for a moment. The move waits for them; Next passes it on."
+
 # The line itself: the names (the one moving in gold), "Your move" or whose, Done or Next.
 static func row(net, t: Dictionary, narrow := false, put_back := Callable()) -> Control:
 	if not net.walk_on():
@@ -112,7 +122,7 @@ static func row(net, t: Dictionary, narrow := false, put_back := Callable()) -> 
 	for d in net.walk_order():
 		var on: bool = d == now
 		var c := K.P({"fill": t.accent if on else Color(0, 0, 0, 0), "radius": 12, "border": t.accent if on else Color(t.text2, 0.5), "bw": 1.0},
-			K.L(net.walk_name(d), t.fb, 12, t.bg.fill2 if on else t.text2), [9, 2, 9, 2])
+			K.L(_name(net, d), t.fb, 12, t.bg.fill2 if on else t.text2), [9, 2, 9, 2])
 		c.name = "Walk_" + d.left(12)
 		if dm and not on:
 			c.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -122,8 +132,8 @@ static func row(net, t: Dictionary, narrow := false, put_back := Callable()) -> 
 	_steed_chip(net, t, names)
 	if dm:
 		names.add_child(_order_chip(net, t))
-	var said := "Nobody to take turns" if now == "" else ("Your move" if now == me else "%s's move" % net.walk_name(now))
-	var sub := "Tap Done when you're there." if now == me else ("Tap a name to give them the move." if dm else "Moves wait for your turn.")
+	var said := "Nobody to take turns" if now == "" else ("Your move" if now == me else _whose(net, now))
+	var sub := "Tap Done when you're there." if now == me else (AWAY_DM if dm and now != "" and net.walk_away(now) else "Tap a name to give them the move." if dm else "Moves wait for your turn.")
 	var feet := feet_line(net) if now == me else ""
 	if feet != "":
 		said += " · " + feet  # the DM's Speed: up to your speed this move
@@ -202,7 +212,7 @@ static func _rounds_row(net, t: Dictionary, narrow: bool, put_back: Callable) ->
 		else:
 			sub = "The DM is asking the table: your moves now, or stay with the fight?"
 	elif btw:
-		said = "Your move" if now == me else ("%s's move" % net.walk_name(now) if now != "" else "Their moves")
+		said = "Your move" if now == me else (_whose(net, now) if now != "" else "Their moves")
 		var after: Array = left.filter(func(d): return d != now).map(func(d): return net.walk_name(d))
 		sub = ("Then %s, then round %d." % [_and(after), r]) if after.size() else ("Then round %d of the fight." % r)
 		if now == me:
@@ -214,6 +224,8 @@ static func _rounds_row(net, t: Dictionary, narrow: bool, put_back: Callable) ->
 				btns.append(_reset_chip(net, t, put_back))
 			btns.append(_btn(t, "Done", true, "WalkDone", "Done moving: the next one's move", func(): net.walk_op("done")))
 		elif dm:
+			if now != "" and net.walk_away(now):
+				sub = AWAY_DM + " " + sub
 			btns.append(_btn(t, "Back to the fight", false, "WalkBack", "Their moves are over: the fight's next round", func(): net.fight_op({"op": "next"})))
 			if now != "":
 				btns.append(_btn(t, "Next", true, "WalkDone", "The next one's move", func(): net.walk_op("done")))
@@ -230,7 +242,7 @@ static func _rounds_row(net, t: Dictionary, narrow: bool, put_back: Callable) ->
 		var on: bool = d == now
 		var still: bool = d in left
 		var c := K.P({"fill": t.accent if on else Color(0, 0, 0, 0), "radius": 12, "border": t.accent if on else Color(t.text2, 0.5 if still or not btw else 0.25), "bw": 1.0},
-			K.L(("✓ " if btw and not still else "") + net.walk_name(d), t.fb, 12, t.bg.fill2 if on else t.text2), [9, 2, 9, 2])
+			K.L(("✓ " if btw and not still else "") + _name(net, d), t.fb, 12, t.bg.fill2 if on else t.text2), [9, 2, 9, 2])
 		c.name = "Walk_" + d.left(12)
 		if dm and btw and not ask and not on and still:
 			c.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -265,12 +277,12 @@ static func _pace_row(net, t: Dictionary, narrow: bool, put_back: Callable) -> C
 	for d in net.walk_order():
 		var did: bool = d in done
 		var c := K.P({"fill": Color(t.accent, 0.18) if did else Color(0, 0, 0, 0), "radius": 12, "border": t.accent if did else Color(t.text2, 0.5), "bw": 1.0},
-			K.L(("✓ " if did else "") + net.walk_name(d), t.fb, 12, t.text if did else t.text2), [9, 2, 9, 2])
+			K.L(("✓ " if did else "") + _name(net, d), t.fb, 12, t.text if did else t.text2), [9, 2, 9, 2])
 		c.name = "Walk_" + d.left(12)
 		names.add_child(c)
 	_steed_chip(net, t, names)
 	var said := "Moves: up to each one's speed" if dm else ("Done: the others are still moving" if net.pace_done_here() else "Your speed · " + feet_line(net))
-	var sub := ("Done: %d of %d. Next gives everyone their speed again." % [done.size(), net.walk_order().size()]) if dm \
+	var sub := ("Done: %d of %d. Next gives everyone their speed again." % [done.size(), net.walk_order(false).size()]) if dm \
 		else ("Everyone moves again once they're all done." if net.pace_done_here() else "Move up to your speed, then tap Done. Reset puts you back.")
 	var words := K.VB(1, [K.L(said, t.fh, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})])
 	if not narrow:

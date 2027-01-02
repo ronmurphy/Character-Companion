@@ -43,7 +43,7 @@ func _ready() -> void:
 	add_child(dim)
 	K.on_tap(dim, close)
 	load("res://ui/back_rule.gd").claim(self, close)  # the phone's Back too
-	_devs = net.party_list()
+	_devs = net.party_list(true)  # one away too: they keep their place
 	for pl in net.players():
 		_names[str(pl.get("id", ""))] = str(pl.get("name", "?"))
 	for i in _devs.size():

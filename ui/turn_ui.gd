@@ -933,7 +933,7 @@ func _outside_row(f: Dictionary) -> Control:
 	var dm: bool = net.is_dm()
 	var now: String = net.walk_mover() if on else ""
 	var names := ", ".join(order.map(func(d): return net.walk_name(d)))
-	var title := ("%s's move" % net.walk_name(now)) if now != "" else "Outside: " + names
+	var title := ("%s's move%s" % [net.walk_name(now), " · away" if net.walk_away(now) else ""]) if now != "" else "Outside: " + names
 	var sub := ""
 	if net.walk_stay():
 		sub = "Skipped: staying with the fight"
