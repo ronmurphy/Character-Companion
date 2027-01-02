@@ -48,10 +48,8 @@ func _ready() -> void:
 	resized.connect(func():
 		if _columns() != _built_cols:
 			rebuild())
-	# A newer version on GitHub (core/update.gd): checked by itself now and then, a banner when there is.
-	var up = Update.get_up(get_tree())
-	up.changed.connect(_update_changed)  # a method: it lets go when the list goes
-	up.check(true)
+	# A newer version on GitHub (core/update.gd): Settings' box follows the check. What says so is ui/update_bar.gd.
+	Update.get_up(get_tree()).changed.connect(_update_changed)  # a method: it lets go when the list goes
 	Backup.catch_up(storage)  # once a run: a copy of each character that has none yet
 	rebuild()
 
@@ -109,9 +107,6 @@ func rebuild() -> void:
 	K.on_tap(gear, _gear_menu)
 	K.tour(gear, "gear")
 	v.add_child(K.HB(8, [K.expand(K.L("Your characters", t.fh, 26, t.text)), K.center_v(gear)]))
-	var ub := _update_box(false)
-	if ub != null:
-		v.add_child(ub)
 	var rows: Array = storage.list()
 	if rows.is_empty():
 		var wb := _welcome_back()
@@ -430,7 +425,7 @@ func _gear_menu() -> void:
 			dim[0].queue_free()
 			fn.call())
 		v.add_child(rp)
-	var us := _update_box(true)
+	var us := _update_box()
 	if us != null:
 		v.add_child(us)
 	# Which build this is (the user, 2026-12-07: "which build was the laptop running?").
@@ -501,20 +496,17 @@ func _update_changed() -> void:
 		var p := h.get_parent()
 		var i := h.get_index()
 		h.queue_free()
-		var nb := _update_box(true)
+		var nb := _update_box()
 		if nb != null:
 			p.add_child(nb)
 			p.move_child(nb, i)
 
-# A new version (the user's pick A + B, 2026-12-11: mockups/shots/app/update-check-options.jpg).
-# The banner on the list (in_settings false): only when there's one, until Later or it's installed.
-# Settings: always, with Check now. Android: Download → Open the folder → tap the file (DroidACP's way).
-func _update_box(in_settings: bool) -> Control:
+# Updates in Settings (the user's pick B, 2026-12-11: mockups/shots/app/update-check-options.jpg): always there, with
+# Check now. Android: Download → Open the folder → tap the file (DroidACP's way). Over every screen: ui/update_bar.gd.
+func _update_box() -> Control:
 	var up = Update.get_up(get_tree())
 	var st := str(up.status)
-	if not in_settings and (not (st in ["new", "downloading", "downloaded"]) or (st in ["new", "downloaded"] and up.dismissed())):
-		return null
-	if in_settings and up.mine() == "":
+	if up.mine() == "":
 		return null  # run from the editor: no build to compare
 	var tag_when: String = up.when(str(up.latest.get("digits", "")))
 	var mine_when: String = up.when(up.mine())
@@ -525,8 +517,6 @@ func _update_box(in_settings: bool) -> Control:
 		"new":
 			title = "A new version is out"
 			sub = "Build %s · yours is %s" % [tag_when, mine_when]
-			if not in_settings:
-				btns.append(_up_btn("Later", false, func(): up.later()))
 			btns.append(_up_btn("Download", true, func(): up.download()))
 		"downloading":
 			title = "Downloading the new version…"
@@ -534,8 +524,6 @@ func _update_box(in_settings: bool) -> Control:
 		"downloaded":
 			title = "Downloaded: install it from the Download folder"
 			sub = "Open the folder, then tap %s. The first time, Android asks to let Files install apps: allow it." % up.file_name()
-			if not in_settings:
-				btns.append(_up_btn("Later", false, func(): up.later()))
 			btns.append(_up_btn("Open the folder", true, func():
 				if not up.open_folder():
 					load("res://ui/hit_card.gd").note(get_tree(), {}, "Open your Files app → Download → %s, and tap it." % up.file_name())))
@@ -552,7 +540,7 @@ func _update_box(in_settings: bool) -> Control:
 			title = "Updates"
 			sub = ("You have the newest version (build %s)." % mine_when) if st == "none" else "Build %s. Check GitHub for a newer one." % mine_when
 			btns.append(_up_btn("Check now", false, func(): up.check()))
-	if in_settings and st == "downloaded":
+	if st == "downloaded":
 		btns.append(_up_btn("Check now", false, func(): up.check()))
 	var sl := K.L(sub, t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})
 	var col := K.VB(6, [K.L(title, t.fb, 16, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}), sl])
@@ -565,10 +553,9 @@ func _update_box(in_settings: bool) -> Control:
 	if btns.size():
 		var row := K.HB(8, [K.expand(K.gap(0))] + btns)
 		col.add_child(row)
-	var gold := not in_settings or st in ["new", "downloaded"]
+	var gold := st in ["new", "downloaded"]
 	var box := K.P({"fill": Color(t.accent, 0.14) if gold else Color(t.bg.fill, 0.5), "radius": 14, "border": t.accent if gold else Color(t.text2, 0.3), "bw": 1.5}, col, [14, 10, 14, 10])
-	if in_settings:
-		box.add_to_group("cc_update_settings")  # redrawn in place as the check goes (_update_changed)
+	box.add_to_group("cc_update_settings")  # redrawn in place as the check goes (_update_changed)
 	return box
 
 func _up_btn(text: String, main: bool, fn: Callable) -> Control:

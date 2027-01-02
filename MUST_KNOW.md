@@ -1018,8 +1018,10 @@ art or code). They should replace the plain roll message while keeping the same 
   Godot 4.8 since f339be5 (2026-12-13).
 - **Releases** on GitHub are tagged `build-YYYY-MM-DD-HHMM`, with fixed file names
   (`CharacterCompanion.apk`, `CharacterCompanion-Windows.zip`, `CharacterCompanion-Linux.zip`),
-  so `releases/latest/download/<name>` always works. `core/update.gd` checks for a newer one at
-  most twice a day, so a release must be out the night before a game, not that afternoon (section 3).
+  so `releases/latest/download/<name>` always works. `core/update.gd` checks for a newer one
+  as the app opens or comes back, as a table is joined and every half hour (10 minutes apart at least).
+  `ui/update_bar.gd` says so over every screen, in the builds from 2027-01-02 on: an older app looks twice a day
+  and says it on the character list only, so the release before the first game with the bar is still told by hand.
 - **Android:** the app never asks to install apps itself (no `REQUEST_INSTALL_PACKAGES`, which
   Play Protect flags). The APK downloads to Download/ and the player taps it. It does ask for "All
   files access" (`manage_external_storage`), for the copies of characters (section 5). **Never

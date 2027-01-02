@@ -8,6 +8,7 @@ const Storage := preload("res://core/storage.gd")
 const Splash := preload("res://ui/splash.gd")
 const Table := preload("res://ui/table.gd")
 const TableBanner := preload("res://ui/table_banner.gd")
+const UpdateBar := preload("res://ui/update_bar.gd")
 const DmHome := preload("res://ui/dm_home.gd")
 const ReportSheet := preload("res://ui/report_sheet.gd")
 const Report := preload("res://core/report.gd")
@@ -64,6 +65,7 @@ func _start() -> void:
 	add_child(turn_ui)
 	banner = TableBanner.new()
 	add_child(banner)
+	add_child(UpdateBar.new().setup(self))  # "Update needed", over every screen
 	var back := BackRule.new()  # the phone's Back: closes what's open, never the app at a table
 	back.name = "BackRule"
 	add_child(back)

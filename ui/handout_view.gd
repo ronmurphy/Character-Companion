@@ -159,7 +159,7 @@ func _ready() -> void:
 	K.full(m)
 	for s in ["left", "right"]:
 		m.add_theme_constant_override("margin_" + s, int(14 * K.S))
-	m.add_theme_constant_override("margin_top", int(maxf(10 * K.S, K.safe_top(get_viewport()) + 4 * K.S)))
+	m.add_theme_constant_override("margin_top", int(maxf(10 * K.S, K.top_room(get_viewport()) + 4 * K.S)))
 	m.add_theme_constant_override("margin_bottom", int(14 * K.S))
 	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	m.add_child(v)

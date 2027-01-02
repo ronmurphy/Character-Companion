@@ -290,8 +290,8 @@ func _place() -> Array:
 	for m in get_tree().get_nodes_in_group("cc_maps"):
 		if m.is_visible_in_tree() and m.size.x > 0 and m.has_method("turn_area"):
 			return [m.turn_area(), true, m]
-	var vr := get_viewport_rect()
-	return [Rect2(Vector2(0, 0), Vector2(vr.size.x, vr.size.y - 50 * K.S)), false, null]
+	var vr := K.room(self)
+	return [Rect2(global_position, Vector2(vr.x, vr.y - 50 * K.S)), false, null]
 
 func _clear() -> void:
 	for c in get_children():
@@ -367,12 +367,12 @@ func _build() -> void:
 			func(ev: InputEvent): DmDock.drag(ev, _tracker, self, "turn", _tdrag, float(_dock.top)), true,
 			Callable(_map, "dock_menu") if mode != "float" else Callable())  # docked: the column's first strip, Dock ▾ (the UI audit #11)
 		_tracker = _list(f, strip)
-		_tracker.position = _dock.at
+		_tracker.global_position = _dock.at
 		_tracker.custom_minimum_size.x = _dock.w
 		_tracker.size = Vector2(_dock.w, 0)
 	elif _on_map and list_mode():
 		_tracker = _list(f)
-		_tracker.position = _area.position + Vector2(8, 0) * K.S
+		_tracker.global_position = _area.position + Vector2(8, 0) * K.S
 		_tracker.custom_minimum_size.x = 260 * K.S
 		_tracker.size = Vector2(260 * K.S, 0)
 	else:
@@ -419,7 +419,7 @@ func _layout() -> void:
 		_scroll.custom_minimum_size = Vector2.ZERO
 		var over: float = _tracker.get_combined_minimum_size().y
 		_scroll.custom_minimum_size = Vector2(0, maxf(40 * K.S, minf(_inner.get_combined_minimum_size().y, float(_dock.max_h) - over)))
-		_tracker.position = _dock.at
+		_tracker.global_position = _dock.at
 		_tracker.size = Vector2(_dock.w, 0)
 		_tracker.size = Vector2(_dock.w, minf(_tracker.get_combined_minimum_size().y, float(_dock.max_h)))
 		_report_used(_tracker.size.y if _dock.mode != "float" else 0.0)
@@ -443,7 +443,7 @@ func _layout() -> void:
 		var y := _area.position.y if _on_map else _area.end.y - _tracker.get_combined_minimum_size().y - 6 * K.S
 		if not _on_map and is_instance_valid(_strip):
 			y = _area.end.y - _strip.get_combined_minimum_size().y - _tracker.get_combined_minimum_size().y - 12 * K.S
-		_tracker.position = Vector2(_area.position.x + (_area.size.x - w) / 2.0, y)
+		_tracker.global_position = Vector2(_area.position.x + (_area.size.x - w) / 2.0, y)
 		if not _on_map and is_inside_tree():
 			get_tree().call_group("cc_ask_pill", "_pill_place")
 		# Its bottom moved (it came, or grew a row): the map's floating card goes under it again.
@@ -459,7 +459,7 @@ func _layout() -> void:
 		var sw := minf(_strip.get_combined_minimum_size().x, _area.size.x - 12 * K.S)
 		_strip.size = Vector2(sw, 0)
 		var sh := _strip.get_combined_minimum_size().y
-		_strip.position = Vector2(_area.position.x + (_area.size.x - sw) / 2.0, _area.end.y - sh - 6 * K.S)
+		_strip.global_position = Vector2(_area.position.x + (_area.size.x - sw) / 2.0, _area.end.y - sh - 6 * K.S)
 	_foot_said()
 	# The circles: top centre, under the bar across the top (beside a list down the side).
 	if is_instance_valid(_pill):
@@ -467,12 +467,12 @@ func _layout() -> void:
 		_pill.size = pm
 		var want := Rect2(Vector2(_area.position.x + (_area.size.x - pm.x) / 2.0, _area.position.y + 6 * K.S), pm)
 		if is_instance_valid(_tracker) and not (_on_map and list_mode()):
-			want.position.y = _tracker.position.y + _tracker.get_combined_minimum_size().y + 8 * K.S
+			want.position.y = _tracker.global_position.y + _tracker.get_combined_minimum_size().y + 8 * K.S
 		elif is_instance_valid(_tracker):
-			var tr := Rect2(_tracker.position, _tracker.size)
+			var tr := Rect2(_tracker.global_position, _tracker.size)
 			if tr.intersects(want):
 				want.position.x = maxf(want.position.x, tr.end.x + 12 * K.S)
-		_pill.position = want.position
+		_pill.global_position = want.position
 
 # More faces than fit (a phone): a new turn brings its face to the middle of the bar; else the bar
 # stays where it was scrolled to (it's built again on every change).
@@ -1898,7 +1898,7 @@ func _popup(title: String, body: Array, btns: Array, first_main := true, side :=
 		v.add_child(flow)
 	var card := K.P(t.sheet, v, [18, 14, 18, 16])
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
-	var vs0 := get_viewport_rect().size
+	var vs0 := K.room(self)
 	var low := dock and vs0.y > vs0.x * 1.15
 	var w := minf(wide * K.S, vs0.x - 24 * K.S) if not low else vs0.x - 16 * K.S
 	card.custom_minimum_size.x = w
@@ -1908,7 +1908,7 @@ func _popup(title: String, body: Array, btns: Array, first_main := true, side :=
 	load("res://ui/back_rule.gd").claim(dim, _close_pop)  # Back closes the card, not the app
 	var place := func():
 		if is_instance_valid(card):
-			var vs := get_viewport_rect().size
+			var vs := K.room(self)
 			card.size = Vector2(w, 0)
 			if dim.has_meta("fit"):  # a part that scrolls (More's rows): as tall as it needs, or the height that's left
 				var sc: ScrollContainer = dim.get_meta("fit")

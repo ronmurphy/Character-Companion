@@ -95,7 +95,7 @@ func _ready() -> void:
 		holder.add_theme_constant_override("margin_right", s)
 	side.call()
 	resized.connect(side)
-	holder.add_theme_constant_override("margin_top", int(maxf(24 * K.S, K.safe_top(get_viewport()) + 8 * K.S)))
+	holder.add_theme_constant_override("margin_top", int(maxf(24 * K.S, K.top_room(get_viewport()) + 8 * K.S)))
 	holder.add_child(card)
 	add_child(holder)
 

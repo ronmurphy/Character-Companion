@@ -1,9 +1,11 @@
 # Is there a newer Character Companion on GitHub? (the user, 2026-12-11: "a check github for a new
-# version > download update", as DroidACP does; their pick A + B in
-# mockups/shots/app/update-check-options.jpg: a banner on the character list, Updates in Settings.)
+# version > download update", as DroidACP does; Updates in Settings, mockups/shots/app/update-check-options.jpg.)
+# When there is one, ui/update_bar.gd says so over every screen (the user, 2027-01-01, after two of five players came to
+# the game with an old version: the banner was only on the character list, asked for twice a day, and Later hid it).
 # Releases are tagged build-YYYY-MM-DD-HHMM (cc-release.sh) and the app knows its own build time
-# (res://build_stamp.json): a release is newer when its tag's digits are bigger. Checked when asked,
-# and by itself at most twice a day (GitHub allows 60 an hour from one network without a login).
+# (res://build_stamp.json): a release is newer when its tag's digits are bigger. Checked when asked, and by itself as
+# the app opens or comes back, a table is joined, and every half hour, never within 10 minutes of the last
+# (GitHub allows 60 an hour from one network without a login, and a whole table shares one).
 # Android: the APK downloads into Download/, the player opens that folder (one tap) and taps the file;
 # the app never asks to install apps itself (no REQUEST_INSTALL_PACKAGES: Play Protect flags apps with
 # it, DroidACP's finding), and the next start deletes the APK once this build is that one or newer.
@@ -14,7 +16,7 @@ const API := "https://api.github.com/repos/ronmurphy/Character-Companion/release
 const PAGE := "https://github.com/ronmurphy/Character-Companion/releases/latest"
 const CFG := "user://update.cfg"
 const FOLDER_URI := "content://com.android.externalstorage.documents/document/primary%3ADownload"
-const AUTO_HOURS := 12.0
+const GAP := 600.0  # seconds between two checks by itself
 
 signal changed
 
@@ -22,6 +24,9 @@ var latest := {}  # {tag, digits, apk, win, linux}: the newest release's
 var status := ""  # "", "checking", "new", "none", "error", "downloading", "downloaded"
 var said := ""  # the last error or note, in words
 var file := ""  # the APK in Download/, once fetched
+var os_name := OS.get_name()  # (a check sets another)
+var fails := 0  # downloads of the newest that stopped, one after another
+var in_browser := false  # a computer: the zip went to the browser
 var _http: HTTPRequest
 var _dl: HTTPRequest
 
@@ -97,17 +102,21 @@ func _cleanup(c: ConfigFile) -> void:
 	c.set_value("u", "file_digits", "")
 	c.save(CFG)
 
-# Asked "Later" for this release: no banner until a newer one.
-func dismissed() -> bool:
-	var c := ConfigFile.new()
-	c.load(CFG)
-	return str(c.get_value("u", "later", "")) == str(latest.get("tag", "-"))
+# What the bar over every screen says (ui/update_bar.gd): "" (this build is the newest, or nobody knows better), "new",
+# "downloading", "downloaded" (Android: its file is there to tap), "browser" (a computer: the zip went there), "failed".
+# Not by `status`, which a check under way or one without internet changes.
+func need() -> String:
+	if not newer(str(latest.get("digits", "")), mine()):
+		return ""
+	if status == "downloading":
+		return "downloading"
+	if file != "" and file.contains(str(latest.get("tag", "-"))) and FileAccess.file_exists(file):
+		return "downloaded"
+	if fails > 0:
+		return "failed"
+	return "browser" if in_browser else "new"
 
-func later() -> void:
-	_save({"later": str(latest.get("tag", ""))})
-	changed.emit()
-
-# Asks GitHub. auto: by itself (the character list opening): only when the last check is old.
+# Asks GitHub. auto: by itself, only when the last check is 10 minutes old.
 func check(auto := false) -> void:
 	if status in ["checking", "downloading"] or mine() == "":
 		return
@@ -115,7 +124,7 @@ func check(auto := false) -> void:
 		await tree_entered
 	var c := ConfigFile.new()
 	c.load(CFG)
-	if auto and Time.get_unix_time_from_system() - float(c.get_value("u", "checked", 0.0)) < AUTO_HOURS * 3600.0:
+	if auto and Time.get_unix_time_from_system() - float(c.get_value("u", "checked", 0.0)) < GAP:
 		return
 	if _http == null:
 		_http = HTTPRequest.new()
@@ -135,7 +144,7 @@ func _checked(result: int, code: int, _h: PackedStringArray, body: PackedByteArr
 	if code != 200 or not (j is Dictionary):
 		status = "error"
 		said = "GitHub is busy (too many checks from this Wi-Fi): try again in a while." if code in [403, 429] else "Couldn't reach GitHub (no internet?)."
-		_save({"checked": Time.get_unix_time_from_system() - (AUTO_HOURS - 1.0) * 3600.0})  # by itself again in an hour
+		_save({"checked": Time.get_unix_time_from_system() + (3600.0 - GAP if code in [403, 429] else 0.0)})  # busy: by itself again in an hour
 		changed.emit()
 		return
 	var tag := str(j.get("tag_name", ""))
@@ -149,6 +158,9 @@ func _checked(result: int, code: int, _h: PackedStringArray, body: PackedByteArr
 			l["win"] = url
 		elif n.ends_with("Linux.zip"):
 			l["linux"] = url
+	if str(latest.get("tag", "")) != tag:
+		fails = 0
+		in_browser = false
 	latest = l
 	status = "new" if newer(str(l.digits), mine()) else "none"
 	if status == "new" and file != "" and FileAccess.file_exists(file) and file.contains(tag):
@@ -161,12 +173,15 @@ func _checked(result: int, code: int, _h: PackedStringArray, body: PackedByteArr
 func download() -> void:
 	if latest.is_empty():
 		return
-	if OS.get_name() != "Android":
-		var url := str(latest.get("win" if OS.get_name() == "Windows" else "linux", ""))
+	if os_name != "Android":
+		var url := str(latest.get("win" if os_name == "Windows" else "linux", ""))
+		in_browser = true
 		OS.shell_open(url if url != "" else PAGE)
+		changed.emit()
 		return
 	if not latest.has("apk"):
 		status = "error"
+		fails += 1
 		said = "The new version is still being put up: try again in a few minutes."
 		changed.emit()
 		return
@@ -179,6 +194,8 @@ func download() -> void:
 		_dl.timeout = 0.0
 		add_child(_dl)
 		_dl.request_completed.connect(_downloaded)
+	if file != "" and file != path and FileAccess.file_exists(file):
+		DirAccess.remove_absolute(file)  # an older one, never installed
 	_dl.download_file = path
 	file = path
 	status = "downloading"
@@ -186,6 +203,8 @@ func download() -> void:
 	changed.emit()
 	if _dl.request(str(latest.apk), ["User-Agent: CharacterCompanion"]) != OK:
 		status = "error"
+		fails += 1
+		file = ""
 		said = "Couldn't start the download."
 		changed.emit()
 
@@ -194,12 +213,14 @@ func _downloaded(result: int, code: int, _h: PackedStringArray, _b: PackedByteAr
 		if FileAccess.file_exists(file):
 			DirAccess.remove_absolute(file)  # a failed download goes at once
 		status = "error"
+		fails += 1
 		said = "The download stopped (code %d). Try again, or download it in the browser." % code if code > 0 else "The download couldn't be saved to the Download folder: download it in the browser instead."
 		file = ""
 		_save()
 		changed.emit()
 		return
 	status = "downloaded"
+	fails = 0
 	_save({"file_digits": str(latest.get("digits", ""))})
 	changed.emit()
 

@@ -237,7 +237,7 @@ func _aside(on: bool) -> void:
 	line.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_strip = MarginContainer.new()  # (a container: the line's height follows its words as they wrap)
 	for m in ["left", "right", "top"]:
-		_strip.add_theme_constant_override("margin_" + m, int(12 * K.S + (K.safe_top(get_viewport()) if m == "top" else 0.0)))
+		_strip.add_theme_constant_override("margin_" + m, int(12 * K.S + (K.top_room(get_viewport()) if m == "top" else 0.0)))
 	_strip.add_child(line)
 	for c in [_strip] + _strip.find_children("*", "Control", true, false):
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE

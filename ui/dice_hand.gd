@@ -248,7 +248,7 @@ static func line(tree: SceneTree, text: String, gold := false) -> CanvasLayer:
 		words.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		words.custom_minimum_size.x = win.x - 16 * K.S - (p.size.x - words.size.x)
 		p.reset_size()
-	p.position = Vector2((win.x - p.size.x) / 2.0, 6 * K.S + K.safe_top(tree.root))
+	p.position = Vector2((win.x - p.size.x) / 2.0, 6 * K.S + K.top_room(tree.root))
 	var tw := l.create_tween()
 	tw.tween_interval(2.4)
 	tw.tween_property(p, "modulate:a", 0.0, 0.35)

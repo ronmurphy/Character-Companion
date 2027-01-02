@@ -81,7 +81,7 @@ func _ready() -> void:
 	K.full(m)
 	for s in ["left", "right", "bottom"]:
 		m.add_theme_constant_override("margin_" + s, int(12 * K.S))
-	m.add_theme_constant_override("margin_top", int((30 if get_viewport_rect().size.y > get_viewport_rect().size.x else 10) * K.S))
+	m.add_theme_constant_override("margin_top", int((30 if get_viewport_rect().size.y > get_viewport_rect().size.x else 10) * K.S + K.top_bar))
 	add_child(m)
 	_pic.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_pic.lit_col = Lying.SPELLS[SrdSpells.called(spell)].ink

@@ -198,6 +198,16 @@ static func full(c: Control) -> Control:
 
 # How much of the top of the app's window a phone's status bar (or camera hole) covers, in the
 # viewport's units: 0 when the window starts below it (the user's phone), and on a computer.
+static var top_bar := 0.0  # the "Update needed" bar's height (ui/update_bar.gd), 0 when there's none
+
+# The window's size under that bar: for what stands in the app's own screen (main.gd moves it down), by its own top.
+static func room(c: CanvasItem) -> Vector2:
+	return c.get_viewport_rect().size - Vector2(0, top_bar)
+
+# The top of the window that's free, for what stands over the whole window (a pop-up on the tree's root).
+static func top_room(vp: Viewport) -> float:
+	return maxf(safe_top(vp), top_bar)
+
 static func safe_top(vp: Viewport) -> float:
 	if not OS.has_feature("mobile") or vp == null:
 		return 0.0
@@ -377,7 +387,7 @@ static func kept_place(key: String, cs: Vector2, vs: Vector2) -> Vector2:
 	if not (k is Array) or (k as Array).size() != 2:
 		return Vector2.INF
 	var at := Vector2(clampf(float(k[0]), 0.0, 1.0) * maxf(0.0, vs.x - cs.x), clampf(float(k[1]), 0.0, 1.0) * vs.y)
-	return at.clamp(Vector2(0, 8 * S).min(vs), (vs - cs - Vector2(0, 8 * S)).max(Vector2.ZERO))
+	return at.clamp(Vector2(0, 8 * S + top_bar).min(vs), (vs - cs - Vector2(0, 8 * S)).max(Vector2.ZERO))
 
 # A picker's card (ui/target_pick.gd, ui/heal_pick.gd) on a full-screen host: its list `sc` as tall
 # as fits, then where the player last dragged it (kept under `key`), else in the middle, below the
@@ -386,9 +396,9 @@ static func place_card(host: Control, card: Control, sc: Control, list: Control,
 	if not is_instance_valid(card) or not host.is_inside_tree():
 		return
 	var s := host.get_viewport_rect().size
-	var top := maxf(12 * S, load("res://ui/turn_ui.gd").top_clear(host.get_tree(), Rect2(Vector2((s.x - w) / 2.0, 0), Vector2(w, s.y))) + 10 * S)
+	var top := maxf(12 * S + top_bar, load("res://ui/turn_ui.gd").top_clear(host.get_tree(), Rect2(Vector2((s.x - w) / 2.0, 0), Vector2(w, s.y))) + 10 * S)
 	if top > s.y * 0.35:
-		top = 12 * S  # a phone on its side, the turn order near the middle: over it, or a row was all that showed
+		top = 12 * S + top_bar  # a phone on its side, the turn order near the middle: over it, or a row was all that showed
 	sc.custom_minimum_size.y = 0
 	var rest := card.get_combined_minimum_size().y
 	sc.custom_minimum_size.y = clampf(list.get_combined_minimum_size().y + 4 * S, 60 * S, maxf(60 * S, minf(s.y * 0.6, s.y - top - 12 * S - rest)))

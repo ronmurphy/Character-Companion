@@ -6813,6 +6813,38 @@ func set_frozen(on: bool) -> void:
 	elif role == "host":
 		_set_frozen(on)
 
+# ---------- who still has an old app (the user, 2027-01-01: two of five came with one and couldn't see the map) ----------
+# Everyone at the table whose app is older than the newest release this device knows of (latest: its 12 digits), not
+# this device: [{id, name, tell}]. tell: false for an app that says no build, older than these words, so it can't be
+# reminded from here. A newer one than the release (a build being tried) is fine.
+func old_apps(latest: String) -> Array:
+	var out := []
+	if role == "" or latest.length() != 12:
+		return out
+	for p in players():
+		if not (p is Dictionary) or str(p.get("id", "")) in ["", my_id()] or is_tester(str(p.get("id", ""))):
+			continue
+		var b := str(p.get("b", ""))
+		if b.length() != 12 or b < latest:
+			out.append({"id": str(p.id), "name": str(p.get("name", "A player")), "tell": b.length() == 12})
+	return out
+
+# The DM's Remind them: the card comes up on their devices (ui/update_bar.gd; in a fight, once it's over).
+var update_asked := 0  # how often the DM has asked this device
+
+func remind_update(ids: Array) -> void:
+	if role == "guest":
+		_queue(_out, {"t": "update_ask", "ids": ids.slice(0, 20)})
+	elif role == "host":
+		_update_ask(ids)
+
+func _update_ask(ids: Array) -> void:
+	if my_id() in ids:
+		update_asked += 1
+	for id in peers:
+		if peers[id].state == "in" and str(peers[id].device) in ids:
+			_send_to(peers[id], {"t": "update_ask"})
+
 func _set_frozen(on: bool) -> void:
 	if frozen == on:
 		return
@@ -10959,10 +10991,10 @@ func _send_players() -> void:
 func players() -> Array:
 	if role == "guest":
 		return _guest_players
-	var list := [{"name": char_name(ch), "device": device_name(), "host": true, "id": my_id(), "worn": _sent_me.get("worn", []), "song": int(_sent_me.get("song", 0)), "hurt": _sent_me.get("hurt", []), "charm": int(_sent_me.get("charm", 0)), "cls": str(_sent_me.get("cls", ""))}]
+	var list := [{"name": char_name(ch), "device": device_name(), "host": true, "id": my_id(), "b": load("res://core/update.gd").mine(), "worn": _sent_me.get("worn", []), "song": int(_sent_me.get("song", 0)), "hurt": _sent_me.get("hurt", []), "charm": int(_sent_me.get("charm", 0)), "cls": str(_sent_me.get("cls", ""))}]
 	for id in peers:
 		if peers[id].state == "in":
-			list.append({"name": str(peers[id].char), "device": str(peers[id].name), "away": peers[id].get("away", false), "id": str(peers[id].device)})
+			list.append({"name": str(peers[id].char), "device": str(peers[id].name), "away": peers[id].get("away", false), "id": str(peers[id].device), "b": str(peers[id].get("b", ""))})
 			if peers[id].has("worn"):
 				list[-1]["worn"] = peers[id].worn
 			if int(peers[id].get("song", 0)) > 0:
@@ -11007,6 +11039,7 @@ func _host_message(id: int, m: Dictionary) -> void:
 			var pic := str(m.get("pic", ""))
 			p.pic = pic if pic.length() < 200000 else ""  # a token's picture, not a photo
 			p.as_dm = m.get("dm", false) == true  # a DM's profile: no token; the host says DM or not
+			p.b = str(m.get("b", "")).left(12)  # their app's build; none from one older than 2027-01-02 (old_apps)
 			p.dv = clampi(int(m.get("dv", 0)), 0, 1000)  # their darkvision in feet: Explore's fog lifts that far round them in the dark
 			if p.state == "new":
 				# The same device on a new connection (back from sleep): the old one goes quietly.
@@ -11032,6 +11065,9 @@ func _host_message(id: int, m: Dictionary) -> void:
 						say("back", "%s is back at the table." % p.char, 4)
 				else:
 					changed.emit()
+		"update_ask":
+			if p.state == "in" and str(p.device) == dm_device() and m.get("ids") is Array:
+				_update_ask((m.ids as Array).slice(0, 20).map(func(x): return str(x)))
 		"freeze":
 			if p.state == "in" and str(p.device) == dm_device():
 				_set_frozen(m.get("on", false) == true)
@@ -12279,6 +12315,8 @@ func _guest_message(m: Dictionary) -> void:
 			if _table_id != "":
 				passed[_table_id] = Time.get_unix_time_from_system()
 			_leave_quietly()
+		"update_ask":
+			update_asked += 1
 		"players":
 			var cls_were := _guest_players.map(func(x): return [x.get("id"), x.get("cls", "")] if x is Dictionary else [])
 			_guest_players = m.get("list", []) if m.get("list") is Array else []
@@ -12939,7 +12977,7 @@ func _process(_d: float) -> void:
 				_sent_me = _me_now()
 				_sent_me.erase("de")  # not in the hello (nor the aura, nor the gear): told once let in (_check_me)
 				_queue(_out, {"t": "hello", "v": VERSION, "device": my_id(), "name": device_name(), "char": char_name(ch), "frame": my_frame(ch), "pic": my_pic(ch), "dm": is_dm_profile(ch), "ds": _sent_me.get("ds", ""),
-					"dv": 0 if is_dm_profile(ch) else load("res://ui/fx/map_shade.gd").darkvision(ch)})
+					"dv": 0 if is_dm_profile(ch) else load("res://ui/fx/map_shade.gd").darkvision(ch), "b": load("res://core/update.gd").mine()})
 			var holder := {"buf": _buf}
 			var got := _read(_tcp, holder)
 			if got.size():

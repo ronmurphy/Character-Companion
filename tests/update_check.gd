@@ -21,7 +21,7 @@ func _initialize() -> void:
 	eq("in words", U.when("202612111545"), "2026-12-11 15:45")
 	eq("this build's own (res://build_stamp.json)", U.mine().length(), 12)
 	# The APK for this very build, left in a folder: deleted at the start.
-	var apk := "user://CharacterCompanion-old.apk"
+	var apk := "user://CharacterCompanion-build-2999-12-31-2359.apk"
 	var f := FileAccess.open(apk, FileAccess.WRITE)
 	f.store_string("x")
 	f.close()
@@ -44,8 +44,12 @@ func _initialize() -> void:
 	var up2 = U.new()
 	up2._load()
 	eq("not installed yet: kept, ready to install", [FileAccess.file_exists(apk), up2.status], [true, "downloaded"])
-	up2.later()
-	eq("Later: no banner for that one", up2.dismissed(), true)
+	eq("…which is what the bar over every screen says (ui/update_bar.gd)", [up.need(), up2.need()], ["", "downloaded"])
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(apk))
+	up2.file = ""
+	eq("no file: a new version", up2.need(), "new")
+	up2.status = "error"
+	eq("no internet since: still a new version", up2.need(), "new")
 	up.free()
 	up2.free()
 	var one = U.get_up(self)
