@@ -486,3 +486,12 @@ Look here before reporting or changing one of these. A choice stands until the o
 - **Expertise whose skill has gone** (a species or an invocation given up), both years: it moves to another skill they're trained in, the app's pick,
   and is said. Without that it would double a skill they don't have: "choose two of your skill proficiencies".
 - **A second Mystic Arcanum at one level** is said, never refused: the DM may have given it.
+- **A reaction spell with the reaction spent** (Counterspell, Shield, Feather Fall) is asked about, never refused: the mark may be a slip, or the DM's
+  word. "Not now" spends nothing.
+- **"A different light weapon"** for the off-hand attack, both years: said, never refused. Two daggers in one row are two weapons.
+- **2024's Rage kept by "force an enemy to make a saving throw"**: a save that was sent to someone. Turn Undead with nobody in it doesn't keep it.
+- **2014's Countercharm and silence**: a Silence ends it ("incapacitated or silenced"). 2024's text names no silence, so it goes on.
+- **An immunity that comes after the condition** (Heroism on one already Frightened), both years: the condition stays on the sheet and does nothing
+  while the immunity lasts, as 2024 says of a paladin's aura.
+- **Readying a spell** ends hiding and an Invisibility, as casting it does: the spell is cast as it's readied, and let go later.
+- **2024's Polymorph on a friend** asks no save, though its text doesn't say "unwilling": anyone may choose to fail one.

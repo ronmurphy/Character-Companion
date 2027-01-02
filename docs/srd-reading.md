@@ -37,15 +37,15 @@ Beyond. The page numbers here are the PDF's. Only these two: nothing from the PH
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | [Making a character](srd/01-making-a-character.md): the steps, scores, levels, multiclassing, alignment, languages, inspiration | 56–60, 76 | 19–27 | 2026-12-24, Claude | 49 | 34 | 10 | 2 | 3 |
 | 2 | [Species, backgrounds, feats](srd/02-species-backgrounds-feats.md) | 3–7, 60–61, 75 | 83–88 | 2026-12-24, Claude | 51 | 20 | 20 | 4 | 7 |
-| 3 | [Barbarian, Bard, Cleric](srd/03-barbarian-bard-cleric.md) | 8–18 | 28–40 | 2026-12-24, Claude | 61 | 27 | 31 | 0 | 3 |
-| 4 | [Druid, Fighter, Monk](srd/04-druid-fighter-monk.md) | 19–29 | 41–52 | 2026-12-24, Claude | 73 | 28 | 38 | 6 | 1 |
-| 5 | [Paladin, Ranger, Rogue](srd/05-paladin-ranger-rogue.md) | 30–41 | 53–64 | 2026-12-24, Claude | 79 | 23 | 40 | 9 | 7 |
-| 6 | [Sorcerer, Warlock, Wizard](srd/06-sorcerer-warlock-wizard.md) | 42–55 | 64–82 | 2026-12-25, Claude | 57 | 15 | 32 | 3 | 7 |
-| 7 | [Equipment](srd/07-equipment.md): coins, weapons, armor, tools, gear, mounts, expenses, crafting | 62–74 | 89–103 | 2026-12-25, Claude | 76 | 29 | 31 | 8 | 8 |
-| 8 | [Checks, saves, advantage, actions, exploring, moving, light, resting, downtime](srd/08-checks-exploring-resting.md) | 76–89 | 5–12 | 2026-12-25, Claude | 72 | 33 | 28 | 9 | 2 |
-| 9 | [Combat, damage, healing, dying](srd/09-combat.md) | 90–99 | 13–18 | 2026-12-25, Claude | 51 | 24 | 24 | 0 | 3 |
+| 3 | [Barbarian, Bard, Cleric](srd/03-barbarian-bard-cleric.md) | 8–18 | 28–40 | 2026-12-24, Claude | 61 | 25 | 33 | 0 | 3 |
+| 4 | [Druid, Fighter, Monk](srd/04-druid-fighter-monk.md) | 19–29 | 41–52 | 2026-12-24, Claude | 73 | 27 | 39 | 6 | 1 |
+| 5 | [Paladin, Ranger, Rogue](srd/05-paladin-ranger-rogue.md) | 30–41 | 53–64 | 2026-12-24, Claude | 79 | 22 | 41 | 9 | 7 |
+| 6 | [Sorcerer, Warlock, Wizard](srd/06-sorcerer-warlock-wizard.md) | 42–55 | 64–82 | 2026-12-25, Claude | 57 | 14 | 33 | 3 | 7 |
+| 7 | [Equipment](srd/07-equipment.md): coins, weapons, armor, tools, gear, mounts, expenses, crafting | 62–74 | 89–103 | 2026-12-25, Claude | 76 | 28 | 32 | 8 | 8 |
+| 8 | [Checks, saves, advantage, actions, exploring, moving, light, resting, downtime](srd/08-checks-exploring-resting.md) | 76–89 | 5–12 | 2026-12-25, Claude | 72 | 32 | 29 | 9 | 2 |
+| 9 | [Combat, damage, healing, dying](srd/09-combat.md) | 90–99 | 13–18 | 2026-12-25, Claude | 51 | 22 | 26 | 0 | 3 |
 | 10 | [How spellcasting works](srd/10-spellcasting.md) | 100–104 | 104–107 | 2026-12-25, Claude | 58 | 35 | 15 | 6 | 2 |
-| 11 | [Conditions and the rules glossary](srd/11-conditions-glossary.md) | 358–359 | 176–191 | 2026-12-25, Claude | 96 | 53 | 31 | 7 | 5 |
+| 11 | [Conditions and the rules glossary](srd/11-conditions-glossary.md) | 358–359 | 176–191 | 2026-12-25, Claude | 96 | 52 | 32 | 7 | 5 |
 | 12 | [The DM's part](srd/12-dms-part.md): travel, traps, poisons, diseases, madness, objects, environment, encounters | 195–205 | 192–203 | 2026-12-25, Claude | 68 | 13 | 19 | 26 | 10 |
 | 13 | [Magic items](srd/13-magic-items.md): the rules, then A–Z | 206–253 | 204–253 | 2026-12-25, Claude | 352 | 135 | 120 | 57 | 40 |
 | 14 | [Monsters](srd/14-monsters.md): the stat block's rules, then A–Z (the numbers by a tool, the traits by reading) | 254–357, 366–403 | 254–364 | 2026-12-25, Claude | 110 | 34 | 57 | 6 | 13 |
@@ -61,12 +61,12 @@ The class lists (2014 pages 105–113, and each class's list in 2024) go with th
 | Level | 2014 | 2024 | Read | Page | Rows | Right | Fixed | At the table | Left |
 |---|---|---|---|---|---|---|---|---|---|
 | Cantrips | 24 | 27 | 2026-12-25, Claude | [spells-0](srd/spells-0.md) | 31 | 8 | 14 | 7 | 2 |
-| 1 | 49 | 57 | 2026-12-25, Claude | [spells-1](srd/spells-1.md) | 57 | 12 | 30 | 14 | 1 |
-| 2 | 54 | 57 | 2026-12-25, Claude | [spells-2](srd/spells-2.md) | 58 | 19 | 25 | 13 | 1 |
+| 1 | 49 | 57 | 2026-12-25, Claude | [spells-1](srd/spells-1.md) | 57 | 11 | 31 | 14 | 1 |
+| 2 | 54 | 57 | 2026-12-25, Claude | [spells-2](srd/spells-2.md) | 58 | 16 | 28 | 13 | 1 |
 | 3 | 42 | 42 | 2026-12-25, Claude | [spells-3](srd/spells-3.md) | 42 | 8 | 20 | 10 | 4 |
 | 4 | 31 | 34 | 2026-12-25, Claude | [spells-4](srd/spells-4.md) | 34 | 8 | 20 | 4 | 2 |
-| 5 | 37 | 38 | 2026-12-25, Claude | [spells-5](srd/spells-5.md) | 38 | 6 | 15 | 9 | 8 |
-| 6 | 31 | 31 | 2026-12-25, Claude | [spells-6](srd/spells-6.md) | 30 | 6 | 8 | 9 | 7 |
+| 5 | 37 | 38 | 2026-12-25, Claude | [spells-5](srd/spells-5.md) | 38 | 5 | 16 | 9 | 8 |
+| 6 | 31 | 31 | 2026-12-25, Claude | [spells-6](srd/spells-6.md) | 30 | 5 | 9 | 9 | 7 |
 | 7 | 20 | 20 | 2026-12-25, Claude | [spells-7](srd/spells-7.md) | 19 | 3 | 8 | 5 | 3 |
 | 8 and 9 | 31 | 33 | 2026-12-25, Claude | [spells-8](srd/spells-8.md) | 41 | 8 | 16 | 8 | 9 |
 
