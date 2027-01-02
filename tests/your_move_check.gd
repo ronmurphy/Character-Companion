@@ -477,17 +477,14 @@ func _bar() -> void:
 	press(tile.call())
 	await frames(4)
 	ok("Reaction, Used, tapped: given back, no message", not net.reaction_used and net.alert.is_empty(), net.alert)
-	net.turn["ready"] = "attack"
+	net.turn = {"key": "f5:%d" % int(net.fight.round), "did": ["Ready"], "ready": "attack"}
 	net.fight.cur = "g1"
 	net.fight_changed.emit()
 	await frames(4)
-	if net.readied():
-		ui._react_tap()
-		ok("…something readied: it says what the reaction waits for", str(net.alert.get("text", "")).begins_with("You have something readied") and not net.reaction_used, net.alert)
-	else:
-		print("(not readied that way)")
+	ui._react_tap()
+	ok("…an action readied: it says what the reaction waits for", net.readied() and str(net.alert.get("text", "")).begins_with("You have an action readied") and not net.reaction_used, [net.turn, net.alert])
 	net.dismiss()
-	net.turn.erase("ready")
+	net.turn = {}
 	ban.queue_free()
 	net.fight.cur = "p1"
 	net.fight_changed.emit()

@@ -3662,10 +3662,10 @@ func _react_tap() -> void:
 	if net.reaction_used:
 		net.use_reaction(false)
 		return
-	var said := "Nothing to react to yet, so there's nothing to set up. When something happens you can react to, like an attack that hits you, the app asks you by itself."
+	var said := "Nothing to react to yet. When there is, like an attack that hits you, the app asks you by itself."
 	if net.readied():
-		said = "You have something readied: it takes your reaction. When what you wait for happens, tap the attack or the spell."
-	net.say("react", said, 10.0)
+		said = "You have an action readied. When what you wait for happens, tap the attack or the spell."
+	net.say("react", said, 8.0)
 
 # 2024's Nick (core/mastery.gd): "When you make the extra attack of the Light property, you can make it as
 # part of the Attack action instead of as a Bonus Action. You can make this extra attack only once per
