@@ -190,8 +190,15 @@ func outside_hit(dmg: int) -> void:
 		rebuild()
 		_shape_dropped_say()
 		return
+	# What the last roll or cast said stays up: the rebuild frees the overlay, and it was gone in a frame when casting had just
+	# ended your own Invisibility (the review, 2027-01-02).
+	var said: Control = _toast_node if is_instance_valid(_toast_node) and not _toast_node.is_queued_for_deletion() and _toast_node.get_parent() == overlay else null
+	if said != null:
+		overlay.remove_child(said)
 	_changed()
-	_shape_dropped_say()  # after the rebuild, which frees the overlay and a toast in it
+	if said != null and not said.is_queued_for_deletion():
+		overlay.add_child(said)
+	_shape_dropped_say()  # after the rebuild: its message takes that one's place
 	if dmg != 0:
 		_conc_hit(dmg)
 

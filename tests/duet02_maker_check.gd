@@ -14,7 +14,7 @@ const Hide := preload("res://core/hide.gd")
 const Reactions := preload("res://core/reactions.gd")
 const U := preload("res://core/util.gd")
 
-const DUETS := 48
+const DUETS := 49
 var fails := 0
 var ran := 0
 
@@ -156,6 +156,10 @@ func _arcanum() -> void:
 	# One from D&D Beyond, 10 to 11.
 	var imp := {"name": "W", "meta": {"rules": "2014"}, "identity": {}, "classes": [{"name": "Warlock", "level": 13, "hitDie": 8}], "spells": []}
 	ok("an imported warlock 13: two wait, each level by itself", SpellList.arcana_text(SpellList.casters(imp)[0].arcana) == "2 Mystic Arcanum spells (levels 6 and 7) to pick", SpellList.casters(imp)[0].arcana)
+	# …with both picked there: D&D Beyond's come named after their feature (core/import_ddb.gd; the review, 2027-01-02).
+	for l in [[6, "Circle of Death", "6th"], [7, "Finger of Death", "7th"]]:
+		imp.spells.append({"name": l[1], "level": l[0], "source": "Mystic Arcanum (%s level)" % l[2], "prepared": true})
+	ok("…both picked on D&D Beyond: nothing waits", SpellList.casters(imp)[0].arcana == {6: 1, 7: 1} and SpellList.arcana_text(SpellList.casters(imp)[0].arcana) == "", SpellList.casters(imp)[0].arcana)
 
 # ---------- M11 ----------
 

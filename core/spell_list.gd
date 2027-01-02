@@ -46,9 +46,13 @@ static func _srd_class(ch: Dictionary, name: String) -> Dictionary:
 static func arcanum(lv: int) -> int:
 	return mini(9, 6 + (lv - 11) / 2) if lv >= 11 else 0
 
-# Is this spell a warlock's Mystic Arcanum of level lv: their own, not a species', a feat's or an item's.
+# Is this spell a warlock's Mystic Arcanum of level lv: their own, not a species', a feat's or an item's. D&D Beyond's import
+# names it after its feature, "Mystic Arcanum (6th level)" (core/import_ddb.gd).
 static func _is_arcanum(sp, lv: int) -> bool:
-	return sp is Dictionary and not (sp.get("item") is Dictionary) and int(U.num(sp.get("level"))) == lv and str(sp.get("source", "")).to_lower() == "warlock"
+	if not (sp is Dictionary) or sp.get("item") is Dictionary or int(U.num(sp.get("level"))) != lv:
+		return false
+	var from := str(sp.get("source", "")).to_lower()
+	return from == "warlock" or from.begins_with("mystic arcanum")
 
 static func _arcanum_words(levels: Array) -> String:  # "2 Mystic Arcanum spells (levels 6 and 7)"
 	return "%d Mystic Arcanum %s (%s %s)" % [levels.size(), "spell" if levels.size() == 1 else "spells", "level" if levels.size() == 1 else "levels", " and ".join(levels.map(func(l): return str(l)))]
