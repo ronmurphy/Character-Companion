@@ -7106,6 +7106,9 @@ func pop_layer() -> Control:
 func relift() -> void:
 	if is_instance_valid(_lift) and _lift.has_meta("relift"):
 		(_lift.get_meta("relift") as Callable).call()
+	# A message too: a cast's went up before the strip grew its concentration line, which then lay over it (walkthrough, 2027-01-02).
+	if is_instance_valid(_toast_node) and not _toast_node.is_queued_for_deletion() and _toast_node.get_parent() is Control:
+		_toast_node.add_theme_constant_override("margin_bottom", _toast_lift(_toast_node.get_parent()))
 
 func _sheet(content: Control) -> Control:
 	var dim := ColorRect.new()

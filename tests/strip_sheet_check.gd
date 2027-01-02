@@ -224,6 +224,29 @@ func _upright(ch: Dictionary, at: int) -> void:
 	await process_frame
 	ok("upright: the Map screen is open over the sheet", TableMap.open_by(sh) == m and m.get_index() > sh.get_index())
 	ok("upright: the strip's actions go through this sheet", TU.pick_sheet(self, ch) == sh)
+	# A cast's message goes up, and then the strip grows its concentration line: the message is lifted with it (until the
+	# walkthrough of 2027-01-02 the strip lay over "Concentrating on Flaming Sphere").
+	var tu = TU.new()
+	root.add_child(tu)
+	tu.set_process(false)
+	tu._strip = PanelContainer.new()
+	tu.add_child(tu._strip)
+	tu._strip.size = Vector2(412, 200)
+	tu._strip.position = Vector2(0, 715)
+	tu._foot_said()
+	sh._toast_now("Flaming Sphere · level 2 slot", "Concentrating on Flaming Sphere", "", 60.0)
+	for i in 3:
+		await process_frame
+	var said_at := func() -> float: return sh._toast_node.get_child(0).get_global_rect().end.y
+	var low: float = said_at.call()
+	tu._strip.size = Vector2(412, 290)
+	tu._strip.position = Vector2(0, 625)
+	tu._foot_said()
+	for i in 3:
+		await process_frame
+	ok("a message up as the strip grows: it's lifted over it", low <= 715.0 and low > 625.0 and said_at.call() <= 625.0, [low, said_at.call()])
+	sh._toast_node.free()
+	tu.free()
 	# The top (the user, 2026-12-14): the round back arrow and your HP, no Leave (players took it for
 	# "leave the map"). A tap on the HP: the HP pad; a change shows at once. No hold: it was Take a rest,
 	# hidden, and Rest is on the sheet's header (the UI audit's odd controls, 2026-12-20, row 6).
