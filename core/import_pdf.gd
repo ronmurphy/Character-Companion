@@ -785,6 +785,12 @@ static func _often(ch: Dictionary, spell: String, words: String) -> Dictionary:
 			return {"reset": "short" if m.get_string(1).begins_with("short") else "long", "prof": "equal to your proficiency bonus" in l, "slots": slots}
 	return {}
 
+static func _speed_now(ch: Dictionary, k: String) -> int:
+	for sp in Rules.compute(ch).speeds:
+		if str(sp.type) == k:
+			return int(sp.value)
+	return 0
+
 # Makes the engine's numbers the PDF's: picks the armour worn, then keeps what's left over as
 # bonuses from the PDF, each one a warning.
 static func _fit(ch: Dictionary, s: Dictionary, gear: Dictionary, spell_pages: Array, warnings: Array) -> void:
@@ -807,6 +813,17 @@ static func _fit(ch: Dictionary, s: Dictionary, gear: Dictionary, spell_pages: A
 				i.equipped = false
 			ch["overrides"] = {"ac": s.ac}
 			warnings.append("AC %d: the app can't tell which armor makes it, so it's kept as it is." % s.ac)
+	# The speeds it prints have what D&D Beyond took off already (heavy armor without its Strength, the weight) and what it
+	# added (a monk's); the app does that itself, so their base is what comes to the printed ones (2027-01-01).
+	for k in ch.speeds:
+		var printed := int(ch.speeds[k])
+		var made := _speed_now(ch, k)
+		if printed <= 0 or made == printed:
+			continue
+		ch.speeds[k] = printed + printed - made
+		if int(ch.speeds[k]) < 0 or _speed_now(ch, k) != printed:
+			ch.speeds[k] = printed
+			warnings.append("%s speed %d ft. in the PDF: the app makes it %d." % [str(k).capitalize(), printed, _speed_now(ch, k)])
 	var r := Rules.compute(ch)
 	var pb: int = r.profBonus
 	for a in ABIL:

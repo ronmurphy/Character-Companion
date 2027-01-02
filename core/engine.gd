@@ -178,6 +178,19 @@ static func _speed_on(ch: Dictionary, m: Dictionary, armor, shield) -> bool:
 
 # A speed after Exhaustion (Duet's SRD check, 2026-12-17): 2014 level 2, speed halved (level 5's 0 is
 # core/play.gd speed_zero); 2024, 5 ft. less a level (SRD 5.1 and 5.2). Your own and a beast's.
+# What _exhausted takes off, in words.
+static func slow_why(ch: Dictionary) -> String:
+	var out := []
+	var exh := exhaustion_of(ch)
+	if exh > 0 and (exh >= 2 or Edition.is_2024(ch)):
+		out.append("Exhaustion %d" % exh)
+	if U.dg(ch, "state").get("spirited", false) == true:
+		out.append("Spirit Guardians")
+	for c in Lasting.of(U.ag(U.dg(ch, "state"), "conditions")):
+		if c in [Lasting.SLOWED, Lasting.HALF, Lasting.CHILLED]:
+			out.append(str(c))
+	return " and ".join(out)
+
 static func _exhausted(ch: Dictionary, v: float) -> float:
 	var exh := exhaustion_of(ch)
 	var y24 := Edition.is_2024(ch)
@@ -617,6 +630,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 	var weight := carrying(ch, strength)
 	var sp := U.dg(ch, "speeds")
 	var speeds := []
+	var speed_parts := {}  # what each comes from, for a tap on it (game night, 2027-01-01: a speed of 20, and nothing said why)
 	var walk := 0.0
 	var gained := 0.0  # what makes them faster for a time
 	var no_slow := false
@@ -628,49 +642,64 @@ static func compute(ch: Dictionary) -> Dictionary:
 			no_slow = true  # Boots of Striding and Springing
 	for k in ["walk", "fly", "swim", "climb", "burrow"]:
 		var v := U.num(sp.get(k))
+		var from := [[str(U.orv(U.dg(ch, "identity").get("species"), "Base")) if k == "walk" else "Base", v]]  # [why, feet]
 		if k == "walk":
 			for m in x.find("bonus", "speed") + x.find("bonus", "speed-walking"):
 				if _speed_on(ch, m, armor, shield):
 					v += x.mval(m)
+					from.append([x.src(m), x.mval(m)])
 			if Effects.is_on(ch, "Large Form"):  # a 2024 goliath's: "your Speed increases by 10 feet"
 				v += 10.0
 				gained += 10.0
+				from.append(["Large Form", 10.0])
 			for m in ItemPlay.mods(ch):  # Longstrider (counted above)
 				if str(m.get("type", "")) == "bonus" and str(m.get("subType", "")) in ["speed", "speed-walking"]:
 					gained += x.mval(m)
 		var as_walk := false
 		for m in x.find("set", "innate-speed-" + SPEED_SET[k]):
 			as_walk = as_walk or str(m.get("value")) == "walk"
-			v = maxf(v, walk if str(m.get("value")) == "walk" else U.num(m.get("value")))  # "walk": your walking speed
+			var at_least := walk if str(m.get("value")) == "walk" else U.num(m.get("value"))  # "walk": your walking speed
+			if at_least > v:
+				from.append([x.src(m), at_least - v])
+				v = at_least
 		if k == "walk":
 			# Heavy armour without the Strength it asks: 10 ft slower (both years); not in mithral.
 			# The variant encumbrance rule: "ignore the Strength column of the Armor table" (SRD 5.1).
 			if str(weight.rule) != "variant" and armor != null and U.num(armor.armor.get("strength")) > float(abilities.str.score) and not ItemRules.is_mithral(armor) and not no_slow and not sturdy:
+				from.append(["%s asks %d Strength: you have %d" % [str(armor.name), int(U.num(armor.armor.strength)), strength], maxf(0.0, v - 10.0) - v])
 				v = maxf(0.0, v - 10.0)
 			if x.has("multiply", "speed-walking"):  # Boots of Speed, Haste: doubled (once, however many)
 				gained += v
+				from.append([x.src(x.find("multiply", "speed-walking")[0]) + ": doubled", v])
 				v *= 2.0
 			walk = v
 		elif k == "fly" and Effects.is_on(ch, "Draconic Flight"):  # a 2024 dragonborn's: "a Fly Speed equal to your Speed"
+			from.append(["Draconic Flight: as your Speed", maxf(v, walk) - v])
 			v = maxf(v, walk)
 			as_walk = true
 		elif k == "fly" and Effects.is_on(ch, "Dragon Wings"):  # a sorcerer 14's: 2014 "equal to your current speed", 2024 60 ft
+			from.append(["Dragon Wings", maxf(v, 60.0 if Edition.is_2024(ch) else walk) - v])
 			v = maxf(v, 60.0 if Edition.is_2024(ch) else walk)
 		# "If an effect increases or decreases your Speed for a time, any special speed you have increases or decreases
 		# by an equal amount for the same duration" (SRD 5.2, Speed). One that is your walking speed has it already.
 		if k != "walk" and v > 0 and gained > 0 and Edition.is_2024(ch) and not as_walk:
 			v += gained
+			from.append(["As your walking speed, for now", gained])
+		from.append([slow_why(ch), _exhausted(ch, v) - v])
 		v = _exhausted(ch, v)
 		# What you carry (Duet's night list, 2026-12-20: shown on the Gear tab, never applied). The
 		# variant rule (2014's, or D&D Beyond's setting): encumbered −10 ft, heavily −20 ft. Over your
 		# capacity (both years: pushing or dragging more than it): 5 ft at most.
+		var light := v
 		if v > 0 and not (no_slow and k == "walk"):  # Boots of Striding and Springing: "isn't reduced if you are encumbered"
 			match str(weight.status):
 				"encumbered": v = maxf(0.0, v - 10.0)
 				"heavy": v = maxf(0.0, v - 20.0)
 				"over": v = minf(v, 5.0)
+		from.append([{"encumbered": "Encumbered, by the variant weight rule", "heavy": "Heavily encumbered, by the variant weight rule", "over": "More than you can carry"}.get(str(weight.status), ""), v - light])
 		if v != 0:
 			speeds.append({"type": k, "value": int(v)})
+		speed_parts[k] = from.filter(func(p): return int(p[1]) != 0).map(func(p): return {"label": str(p[0]), "value": int(p[1])})
 	var senses := []
 	for s in SENSES:
 		var v := 0.0
@@ -1191,7 +1220,7 @@ static func compute(ch: Dictionary) -> Dictionary:
 
 	return {
 		"level": level, "profBonus": pb, "abilities": abilities, "saves": saves, "checks": checks, "skills": skills, "passives": passives,
-		"initiative": initiative, "hitPoints": hit_points, "armorClass": armor_class, "speeds": Steed.speeds(ch) if Steed.riding(ch) else speeds, "senses": senses,
+		"initiative": initiative, "hitPoints": hit_points, "armorClass": armor_class, "speeds": Steed.speeds(ch) if Steed.riding(ch) else speeds, "speedParts": speed_parts, "senses": senses,
 		"defenses": defenses, "proficiencies": prof, "toolExpertise": tool_expert, "casting": casting, "spells": spells, "attacks": attacks,
 		"weight": weight,
 	}

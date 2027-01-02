@@ -59,8 +59,11 @@ func _run() -> void:
 	ok("2024: 2d8 +1d8 a level, no cap (a 5th-level slot: 6d8)", Play.smite_rules(p24) == "2024" and Play.smite_d8(p24, 5, false) == 6)
 	ok("the slots it can spend: 1st and 2nd", Play.smite_slots(p14).map(func(o): return o.key) == ["slot:1", "slot:2"], Play.smite_slots(p14))
 	ok("spending a 2nd-level slot", Play.smite_spend(p14, "slot:2") and int(p14.spellSlots.standard[1].used) == 1)
+	ok("…in words: one left, and the last one", Play.smite_spent(p14, "slot:2", 2) == "2nd-level slot spent, 1 left · takes no action" and Play.smite_spend(p14, "slot:2") and Play.smite_spent(p14, "slot:2", 2) == "2nd-level slot spent, none left · takes no action", Play.smite_spent(p14, "slot:2", 2))
 	ok("2014: nothing free", not Play.smite_free(p14) and not Play.smite_spend(p14, "free"))
 	ok("2024: once a long rest without a slot", Play.smite_free(p24) and Play.smite_spend(p24, "free") and not Play.smite_free(p24))
+	ok("…in words, 2024's: the free one, and a slot (a bonus action there)", Play.smite_spent(p24, "free", 1) == "No slot: your free one, back after a long rest" and Play.smite_spend(p24, "slot:1") and Play.smite_spent(p24, "slot:1", 1) == "1st-level slot spent, 2 left", Play.smite_spent(p24, "slot:1", 1))
+	p24.spellSlots.standard[0].used = 0
 	Play.long_rest(p24)
 	ok("…back after a long rest", Play.smite_free(p24))
 	# D&D Beyond's import: the free one is a "Divine Smite" spell with a use of its own (Bee, the user's
@@ -89,6 +92,7 @@ func _run() -> void:
 		tap(c1)
 	await _frames(8)
 	ok("the 1st-level slot spent, the pick kept for next time", int(pal.spellSlots.standard[0].used) == 1 and str(pal.state.get("smiteLast", "")) == "slot:1", [pal.spellSlots, pal.state])
+	ok("…and what it cost: the slot, how many are left, no action (2014)", _labels(root).any(func(l): return str(l.text) == "1st-level slot spent, 2 left · takes no action"), _labels(root).map(func(l): return str(l.text)).filter(func(x): return x.contains("slot")))
 	ok("its line under the weapon's damage", _labels(root).any(func(l): return str(l.text).begins_with("Divine Smite: ") and str(l.text).contains("radiant")))
 	# No smite: nothing spent, remembered first next time.
 	sh._last_hit = {"name": "Longsword", "roll": 15, "crit": false, "auto": false, "miss": false, "ms": Time.get_ticks_msec(), "turn": "", "rolls": []}

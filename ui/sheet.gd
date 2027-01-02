@@ -2046,6 +2046,11 @@ func _speed_parts() -> Array:
 	var out := []
 	for sp in s.speeds:
 		out.append({"label": str(sp.type).capitalize(), "value": "%d ft." % sp.value, "plain": true})
+		# What it comes from, where something changes it (core/engine.gd speedParts); a beast's or a steed's isn't made of it.
+		var parts: Array = s.get("speedParts", {}).get(str(sp.type), [])
+		if parts.size() > 1 and parts.reduce(func(n, p): return n + int(p.value), 0) == int(sp.value):
+			for k in parts.size():
+				out.append({"label": " ·  " + str(parts[k].label), "value": "%d ft." % int(parts[k].value) if k == 0 else "%s ft." % U.signed(int(parts[k].value))})
 	var j: Dictionary = Play.jumps(ch, s)
 	out.append({"label": "Long jump · standing %d ft." % j.long0, "value": "%d ft." % j.long})
 	out.append({"label": "High jump · standing %d ft." % j.high0, "value": "%d ft." % j.high})
@@ -6628,6 +6633,7 @@ func _smite_roll(a: Dictionary, crit: bool, net, off := Callable(), tg := {}) ->
 	if r.is_empty() or (off.is_valid() and off.call()) or not Play.smite_spend(ch, got):
 		return {}  # tapped away from the dice: nothing spent
 	out.lines.append(["Divine Smite: %s radiant%s" % [r[0], " (+1d8: %s)" % ("an undead" if ctype.contains("undead") else "a fiend") if uf else ""], t.accent])
+	out.lines.append([Play.smite_spent(ch, got, int(level_of.get(got, 1))), t.text2])
 	out.add = int(r[1])
 	if ctype == "":
 		var x: Array = await _roll_text_real("%dd8" % (2 if crit else 1), "Divine Smite, if it's an undead or a fiend")
@@ -9895,7 +9901,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	else:
 		_toast(head, lines, total, 9.0 if later_dice != "" or foggy != "" else 4.0)  # longer: it's a thing to remember
 	if jump_go:
-		_start_jump(str(sp.name), jump_ft)
+		_start_jump(str(sp.name), jump_ft, InApp.teleport_where(sp))
 	if prays:
 		hit_dice_now(str(sp.name))
 	_heavy = str(heavy[0]) if heavy.size() else ""
@@ -12149,11 +12155,11 @@ func _bring_map() -> void:
 
 # A teleport's square (Misty Step): the table waits for it (TableNet.start_jump) and the map comes
 # up, the squares in reach lit: the map beside the sheet, or the Map screen on a phone.
-func _start_jump(what: String, ft: int) -> void:
+func _start_jump(what: String, ft: int, where := "") -> void:
 	var net = _table()
 	if net == null:
 		return
-	net.start_jump(what, ft)
+	net.start_jump(what, ft, where)
 	var p := get_parent()
 	while p != null and not p.has_method("show_map_for_area"):
 		p = p.get_parent()

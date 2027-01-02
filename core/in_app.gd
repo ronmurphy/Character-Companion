@@ -177,6 +177,10 @@ static func teleport_to(name: String) -> String:
 			return str(s.get("to", "you can see"))
 	return "you can see"
 
+# Whether a teleport that goes there (teleport_to, teleport_where) needs its square seen: core/landing.gd.
+static func needs_sight(where: String) -> bool:
+	return where == "you can see"
+
 # The teleport spells a stat block names (a monster's Spellcasting: an archmage's misty step), for
 # the DM's token menu: [{name, ft}], in the file's order.
 static func teleports_in(block: Dictionary) -> Array:

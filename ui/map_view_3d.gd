@@ -2680,6 +2680,9 @@ func _compute_active_reach(rec: Dictionary, toks: Array) -> Dictionary:
 			_can_key = key
 			_can = Walls.reach(walls, at, n, across, down, mv._span(tk), nogo, foot)
 		can = _can
+	if jp.get("sight", false):  # Misty Step: only where it sees (core/landing.gd)
+		round_any = true
+		can = mv.landing(tk, jp)
 	var inside := {at: true}
 	var hi_x := (mini(across - 1, at.x + n) if across > 0 else at.x + n)
 	var hi_y := (mini(down - 1, at.y + n) if down > 0 else at.y + n)
@@ -2692,7 +2695,7 @@ func _compute_active_reach(rec: Dictionary, toks: Array) -> Dictionary:
 	var edge_col := Color(col.r, col.g, col.b, 0.82)
 	var ink_col := Color.WHITE
 	if not jp.is_empty():
-		label = "%s · drag %s to a violet square, up to %d ft" % [str(jp.what), whose, int(jp.ft)]
+		label = mv.jump_words(jp, whose, inside.size() > 1)
 		edge_col = Color(0.72, 0.5, 1.0, 0.85)
 		ink_col = Color(0.88, 0.8, 1.0)
 	elif tester_ft > 0:

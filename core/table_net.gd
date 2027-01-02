@@ -6383,13 +6383,15 @@ static func fight_now(tree: SceneTree = null) -> bool:
 	var n = running(tree) if tree != null else null
 	return n != null and n.in_fight()
 
-# A teleport waiting for its square (core/in_app.gd: Misty Step): {what, ft, at, when}. The map
+# A teleport waiting for its square (core/in_app.gd: Misty Step): {what, ft, sight, at, when}. The map
 # lights the squares within ft of your token, and the move there spends no feet. It lasts until
 # it's used, the turn moves on, or 5 minutes pass.
+# sight: only to a square your token sees (core/landing.gd); where: "you can see", or the spell's own words (Dimension
+# Door's needs none), by its name when it isn't said.
 var jump := {}
 
-func start_jump(what: String, ft: int) -> void:
-	jump = {"what": what, "ft": ft, "at": Time.get_ticks_msec(), "when": _turn_key()}
+func start_jump(what: String, ft: int, where := "") -> void:
+	jump = {"what": what, "ft": ft, "sight": load("res://core/in_app.gd").needs_sight(where if where != "" else load("res://core/in_app.gd").teleport_to(what)), "at": Time.get_ticks_msec(), "when": _turn_key()}
 	map_changed.emit()
 
 func jump_now() -> Dictionary:
@@ -8827,9 +8829,61 @@ func _still_up() -> bool:
 	var on: Array = load("res://core/play.gd").conditions(ch).map(func(n): return {"n": str(n)})
 	return not TurnDue.aloft(ch, turn) or TurnDue.drops({"conds": on}, Edition.of(ch)).is_empty()
 
+# The turn's record kept on the device: an app closed mid-turn (by Android, in another app; by hand) came back with every
+# attack, the bonus action and all its feet unused (game night, 2027-01-01). Written within a quarter of a second of
+# each change, read once as the app finds itself in that fight again, and only for the same character and fight.
+var _turn_kept := 0  # what was written last (its hash)
+var _turn_read := false
+var _turn_at := 0
+
+static func _turn_file() -> String:
+	return _fight_file().get_base_dir().path_join("cc-test-turn.dat" if _fight_file().begins_with(OS.get_cache_dir()) else "turn.dat")
+
+func _turn_tick(now: int) -> void:
+	if as_dev != "" or now - _turn_at < 250:
+		return
+	_turn_at = now
+	if _turn_found():
+		turn_changed.emit()
+	_turn_keep()
+
+func _turn_keep() -> void:
+	if as_dev != "" or turn.is_empty() or not in_fight():
+		return
+	var h := [turn, reaction_used, _react_fight].hash()
+	if h == _turn_kept:
+		return
+	_turn_kept = h
+	var file := _turn_file()
+	DirAccess.make_dir_recursive_absolute(file.get_base_dir())
+	var fa := FileAccess.open(file + ".new", FileAccess.WRITE)
+	if fa == null:
+		return
+	fa.store_var({"ch": str(ch.get("id", "")), "fight": str(fight.get("id", "")), "turn": turn, "reaction": reaction_used, "react_fight": _react_fight})
+	fa.close()
+	DirAccess.rename_absolute(file + ".new", file)  # whole or not at all
+
+# True when this put it back.
+func _turn_found() -> bool:
+	if _turn_read or as_dev != "" or not in_fight() or ch.is_empty():
+		return false
+	_turn_read = true
+	var fa := FileAccess.open(_turn_file(), FileAccess.READ) if turn.is_empty() else null
+	if fa == null or fa.get_length() < 8:
+		return false
+	var had = fa.get_var()
+	if not (had is Dictionary and had.get("turn") is Dictionary) or str(had.get("ch", "")) != str(ch.get("id", "")) or str(had.get("fight", "-")) != str(fight.get("id", "")) \
+			or not str(had.turn.get("key", "")).begins_with(str(fight.get("id", "")) + ":") or not had.turn.has_all(["attacks", "action", "bonus", "moved", "dash", "from", "did"]):
+		return false
+	turn = had.turn
+	reaction_used = had.get("reaction", false) == true
+	_react_fight = str(had.get("react_fight", ""))
+	return true
+
 func my_turn() -> Dictionary:
 	if not is_my_turn():
 		return {}
+	_turn_found()
 	var key := "%s:%d" % [str(fight.get("id", "")), int(fight.get("round", 0))]
 	if str(turn.get("key", "")) != key:
 		# Your last turn's key is kept on the character too: after the app restarts between turns the
@@ -12747,6 +12801,7 @@ func _process(_d: float) -> void:
 		_hid_tick()
 		_fight_tick()
 		_remind_tick(now0)
+		_turn_tick(now0)
 		_body_tick(now0)
 		_conc_watch()
 		_veil_tick(now0)
@@ -12916,6 +12971,7 @@ func _notification(what: int) -> void:
 			_udp = null
 		_paused_at = Time.get_ticks_msec()
 		_paused_wall = Time.get_unix_time_from_system()
+		_turn_keep()
 		if role == "guest" and status.begins_with("At "):
 			_save_seat()  # the system may end the app while it's away
 		if role == "guest" and _tcp != null and status.begins_with("At "):

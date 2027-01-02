@@ -298,6 +298,7 @@ func _light_chip(net) -> void:
 # ---------- your Moonbeam, your Flaming Sphere: the button over the Light one, then a tap where it goes (core/lying.gd go) ----------
 
 const Lying := preload("res://core/lying.gd")
+const Landing := preload("res://core/landing.gd")
 const SpellWalls := preload("res://core/spell_walls.gd")
 var _into := Vector2i(-1, -1)  # the square in a Wall of Fire they were warned about
 var _beam: Control
@@ -405,6 +406,9 @@ func _on_tap(at: Vector2i, tk: Dictionary) -> void:
 		net.say("walls", "Someone's there already: you can't stop on the same square.", 3)
 	# A wall spell in the way (core/spell_walls.gd): a solid one stops you, into any other a second tap goes.
 	var jp: Dictionary = net.jump_now()
+	if not go and not taken and at != from and jp.get("sight", false) and not net.is_dm() and Fight.squares_between(from, at) * MP.feet(net.host_rec()) <= int(jp.ft) and _can_stand(net, at, me):
+		net.say("walls", Landing.said(str(jp.what)), 4.0)  # …and it goes on waiting: another square can be tapped
+		return
 	var sw: Dictionary = SpellWalls.meets(net, net.host_rec(), from, at, _pic._span(me), not jp.is_empty() and not jp.get("walk", false), net.flying(Fight.turn_kit(net.ch, Rules.compute(net.ch)))) if go else {}
 	if sw.size() and (_into != at or sw.solid):
 		var words := str(sw.say).left(1).to_upper() + str(sw.say).substr(1) + ("" if sw.solid else " Tap there again to go in.")
@@ -454,11 +458,16 @@ func _start(net, zoom: bool) -> void:
 			n = int(net.ready_walk_ft()) / maxi(1, MP.feet(rec))
 		var rounds: bool = walls.size() > 0 or foot.size() > 0
 		var can: Dictionary = Walls.reach(walls, from, n, hi.x + 1, hi.y + 1, 1, {}, foot) if rounds else {}
+		if jp.get("sight", false) and not net.is_dm():  # Misty Step: only where you see (core/landing.gd)
+			rounds = true
+			can = Landing.mine(net, rec, _here(net), me, int(jp.ft), Rules.compute(net.ch))
 		for x in range(maxi(0, from.x - n), (mini(hi.x, from.x + n) if hi.x >= 0 else from.x + n) + 1):
 			for y in range(maxi(0, from.y - n), (mini(hi.y, from.y + n) if hi.y >= 0 else from.y + n) + 1):
 				var q := Vector2i(x, y)
 				if q != from and _can_stand(net, q, me) and (not rounds or can.has(q)):
 					_reach[q] = true
+		if _reach.is_empty() and jp.get("sight", false):
+			text = "%s · no square in sight to go to" % str(jp.what)
 		if zoom and n > 0:
 			_pic.show_squares(from - Vector2i(n, n), from + Vector2i(n, n))
 		_set_dash(false)

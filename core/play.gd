@@ -882,6 +882,17 @@ static func smite_spend(ch: Dictionary, key: String) -> bool:
 			return true
 	return false
 
+# What a smite just spent, in words, for its result (game night, 2027-01-01: "he didnt think that it was using his spell
+# slot per smite"; and "how he got 2 bonus actions": 2014's takes none, "when you hit a creature", SRD 5.1 page 31).
+static func smite_spent(ch: Dictionary, key: String, level: int) -> String:
+	if key == "free":
+		return "No slot: your free one, back after a long rest"
+	var left := 0
+	for o in smite_slots(ch):
+		if str(o.key) == key:
+			left = int(o.left)
+	return "%s slot spent, %s left%s" % ["Pact" if key == "pact" else _nth_level(level), str(left) if left > 0 else "none", " · takes no action" if smite_rules(ch) == "2014" else ""]
+
 # ---------- Sneak Attack (the rogue; both years' free rules) ----------
 # SRD 5.1 and 5.2: once per turn (anyone's: an opportunity attack on another's turn counts anew), extra
 # damage on a hit with a Finesse or a ranged weapon, of the weapon's type, with advantage on the roll,

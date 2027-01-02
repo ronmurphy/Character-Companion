@@ -996,6 +996,8 @@ func _draw_map_inner() -> void:
 # walls and the tokens.
 const MapShade := preload("res://ui/fx/map_shade.gd")
 const Lying := preload("res://core/lying.gd")
+const Landing := preload("res://core/landing.gd")
+const InApp := preload("res://core/in_app.gd")
 const SpellWalls := preload("res://core/spell_walls.gd")
 const LightPick := preload("res://ui/light_pick.gd")
 const MapEye := preload("res://ui/map_eye.gd")
@@ -2351,6 +2353,9 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 			_reach_key = key
 			_reach_can = Walls.reach(walls, at, n, across, down, _span(tk), nogo, foot)
 		can = _reach_can
+	if jp.get("sight", false):  # Misty Step: only where it sees (core/landing.gd)
+		round_any = true
+		can = landing(tk, jp)
 	var inside := {at: true}
 	for x in range(maxi(0, at.x - n), (mini(across - 1, at.x + n) if across > 0 else at.x + n) + 1):
 		for y in range(maxi(0, at.y - n), (mini(down - 1, at.y + n) if down > 0 else at.y + n) + 1):
@@ -2385,7 +2390,7 @@ func _draw_reach(c: Control, toks: Array, sqx: float) -> void:
 			c.draw_line(tl + Vector2(side.x, -ext.y), tl + side + Vector2(0, ext.y), edge, lw)
 	if not jp.is_empty():
 		# What to do, over the violet (the phone's Map screen says it in its banner).
-		_reach_label(c, "%s · drag %s to a violet square, up to %d ft" % [str(jp.what), whose, int(jp.ft)], _square_center(at), top_y, bot_y - top_y, Color(0.72, 0.5, 1.0, 0.8), Color(0.88, 0.8, 1.0))
+		_reach_label(c, jump_words(jp, whose, inside.size() > 1), _square_center(at), top_y, bot_y - top_y, Color(0.72, 0.5, 1.0, 0.8), Color(0.88, 0.8, 1.0))
 	elif tester_ft > 0:
 		_reach_label(c, "%s · %d ft left" % [whose, tester_ft], _square_center(at), top_y, bot_y - top_y, Color(0.35, 0.6, 0.95, 0.8), Color(0.85, 0.92, 1.0))
 	elif mt >= 0:
@@ -2453,11 +2458,28 @@ func _turn_monster_index(net) -> int:
 # The DM's token menu: a monster teleports (core/in_app.gd: its stat block names Misty Step).
 # {id, what, ft, at, when}: its squares violet; dropped on one, no feet counted. Until it's used,
 # the turn moves on or 5 minutes pass.
+# sight: only to a square it sees (core/landing.gd): the others aren't lit, and the DM's drop there is told of it.
 var token_jump := {}
+
+# The squares a waiting teleport that needs sight may go to, this player's own or the DM's monster's.
+func landing(tk: Dictionary, jp: Dictionary) -> Dictionary:
+	var net = TableNet.running(get_tree()) if is_inside_tree() else null
+	var bench := _bench()
+	var toks := _tokens()
+	toks = range(toks.size()).filter(func(i): return not bench.has(i)).map(func(i): return toks[i])
+	if tk.get("me", false) and net != null and not jp.has("id"):
+		return Landing.mine(net, current(), toks, tk, int(jp.ft), _computed())
+	return Landing.monster(net, current(), toks, tk, int(jp.ft))
+
+# A waiting teleport, over its violet squares. any: there's one to go to.
+func jump_words(jp: Dictionary, whose: String, any: bool) -> String:
+	if not any and jp.get("sight", false):
+		return "%s · no square in sight to go to" % str(jp.what)
+	return "%s · drag %s to a violet square, up to %d ft" % [str(jp.what), whose, int(jp.ft)]
 
 func start_token_jump(tk: Dictionary, what: String, ft: int) -> void:
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
-	token_jump = {"id": str(tk.get("id", "")), "what": what, "ft": ft, "at": Time.get_ticks_msec(), "when": net._turn_key() if net != null else ""}
+	token_jump = {"id": str(tk.get("id", "")), "what": what, "ft": ft, "sight": InApp.needs_sight(InApp.teleport_to(what)), "at": Time.get_ticks_msec(), "when": net._turn_key() if net != null else ""}
 	_canvas.queue_redraw()
 	mark_3d_dirty()
 
@@ -3523,6 +3545,17 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 		map_note("%s there already: you can't stop on the same square." % (("%s is" % str(on_it.get("name", "Someone"))) if not fog_hides_id(str(on_it.get("id", ""))) else "Someone's"), Callable(), 3.0)
 		_canvas.queue_redraw()
 		return
+	# A teleport to a square it doesn't see (core/landing.gd): a player's stays, the DM is told once it's there.
+	var hop: Dictionary = {}
+	if is_inside_tree() and TableNet.running(get_tree()) != null and tk.get("me", false):
+		hop = TableNet.running(get_tree()).jump_now()
+	elif str(token_jump_now().get("id", "-")) == str(tk.get("id", "")):
+		hop = token_jump_now()
+	var blind_hop: bool = hop.get("sight", false) and to != was and Fight.squares_between(was, to) * MP.feet(current()) <= int(hop.ft) and not landing(tk, hop).has(to)
+	if blind_hop and tk.get("me", false) and not _dm_here():
+		map_note(Landing.said(str(hop.what)), Callable(), 4.0)
+		_canvas.queue_redraw()
+		return
 	if _wall_stops(tk, was, to):
 		return
 	# Leaving an enemy's reach: it stops on the last square in it, and they're asked (ui/opp_card.gd).
@@ -3653,6 +3686,8 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 			return
 		_walked(tk, steps, to, int(way.rough))
 		trail_add(tk)
+	if blind_hop and Vector2i(int(tk.c), int(tk.r)) == to:
+		map_note("%s can't see that square: %s only goes where it can see. Your call." % [str(tk.get("name", "It")), str(hop.what)], Callable(), 6.0)
 	if not on_it.is_empty() and opp.is_empty():
 		map_note("%s and %s are on the same square." % [str(tk.get("name", "It")), str(on_it.get("name", "someone"))], Callable(), 3.0)
 	guards.walked(tk, Vector2(was) + Vector2.ONE * _span(tk) / 2.0)

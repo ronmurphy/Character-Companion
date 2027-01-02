@@ -480,3 +480,6 @@ Look here before reporting or changing one of these. A choice stands until the o
   for those scores is now 24". Read after it, the manual raises the maximum to 26 (the user, 2026-12-30: "let's keep them").
 - **A misty cloud (Gaseous Form)**, both years: its 10 ft doesn't grow with Haste or Longstrider ("only method of movement is"), but a Dash doubles
   it and what halves a speed halves it. It can still Dash, Dodge, Help and Hide. Using an object isn't stopped: that's the player's word.
+- **A teleport to "a space you can see"** (Misty Step), both years: the square's middle is seen from the token's, past no wall or shut door, by the light
+  there and the looker's darkvision, through no Darkness, Fog Cloud or unrevealed room (the user, 2027-01-01: "misty step needs to evaluate line of
+  sight"). A player's token goes nowhere else; the DM's monster does, and the DM is told. Dimension Door needs no sight.

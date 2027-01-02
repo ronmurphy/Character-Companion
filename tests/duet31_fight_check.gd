@@ -484,6 +484,7 @@ func _off_hand() -> void:
 			if str(l.text).begins_with("Handaxe · ") or str(l.text).contains("Handaxe · +"):
 				chip = l
 		ok("…its button can be tapped", chip != null)
+		seed(5)  # no natural 1: a sure miss sends the DM nothing, and about one run in seven failed here
 		if chip != null:
 			tap(_up(chip))
 		var till := Time.get_ticks_msec() + 20000  # by the clock: the dice take their time on a busy laptop
