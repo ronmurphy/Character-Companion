@@ -24,6 +24,11 @@ static func pips(t: Dictionary, success: int, fail: int, px := 18.0, tap := Call
 		row.add_child(_pip(t.danger, i < fail, false, px, tap, "fail", i))
 	return row
 
+# An empty one's ring: thinner on a small one. On the turn order's faces (7 across) the old 2 left no hole, so a phone showed
+# three saves and three fails before the first roll (walkthrough, 2027-01-02).
+static func ring_w(r: float) -> float:
+	return clampf(r * 0.28, 1.0, 2.0 * K.S)
+
 static func _pip(col: Color, on: bool, tick: bool, px: float, tap: Callable, kind: String, i: int) -> Control:
 	var c := K.drawn(Vector2(px, px), func(c: Control):
 		var ctr := c.size / 2.0
@@ -39,7 +44,7 @@ static func _pip(col: Color, on: bool, tick: bool, px: float, tap: Callable, kin
 				c.draw_line(ctr + Vector2(-q, -q), ctr + Vector2(q, q), ink, w, true)
 				c.draw_line(ctr + Vector2(-q, q), ctr + Vector2(q, -q), ink, w, true)
 		else:
-			c.draw_arc(ctr, r - 1.0, 0.0, TAU, 32, col, maxf(1.5, 2.0 * K.S), true))
+			c.draw_arc(ctr, r - 1.0, 0.0, TAU, 32, col, ring_w(r), true))
 	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	if tap.is_valid():
 		K.on_tap(c, tap.bind(kind, i))

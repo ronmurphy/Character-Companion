@@ -369,6 +369,13 @@ func _run() -> void:
 	await _frames(2)
 	ok("a death save: the die rolls, no circle filled yet", _trays().size() == 1 and box.r == null and Play.death_saves(down) == before, [box, Play.death_saves(down)])
 	box.second = await DeathSaves.roll(self, {}, down, false, Callable())
+	# The turn order's little pips (7 across) on a phone (2 pixels a unit): an empty one shows its hole, at least half of it;
+	# a big one is as it was.
+	var Kit = load("res://ui/kit.gd")
+	var was_s: float = Kit.S
+	Kit.S = 2.0
+	ok("an empty pip is a ring at 7 across too, and as before at 18", (5.0 - DeathSaves.ring_w(6.0) / 2.0) / 6.0 >= 0.5 and DeathSaves.ring_w(6.0) <= 2.0 and is_equal_approx(DeathSaves.ring_w(17.0), 4.0), [DeathSaves.ring_w(6.0), DeathSaves.ring_w(17.0)])
+	Kit.S = was_s
 	ok("tapped twice: one save", (box.second as Dictionary).is_empty() and _trays().size() == 1)
 	var d: int = _trays()[0].dice[0].n if _trays().size() else 0
 	await _land()
