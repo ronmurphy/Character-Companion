@@ -1141,8 +1141,9 @@ static func _legendary(mv, tk: Dictionary, st: Dictionary, state: Dictionary) ->
 		var sp := DmCast.Cast.legend(st, a)  # a spell it casts (2024's dragons, lich, mummy lord and vampire)
 		if sp.size():
 			var x: Dictionary = sp.spells[0]
-			var cast := DmCast.Cast.action(x, Monsters.year_of(tk))
-			info = [DmCast.Cast.said(x, Monsters.year_of(tk))] + DmCast.said_of(cast, x, Monsters.year_of(tk)).filter(func(w): return w != "legendary action") + ([str(x.words)] if str(x.words) != "" else [])
+			var year := Monsters.cast_year(tk)
+			var cast := DmCast.Cast.action(x, year)
+			info = [DmCast.Cast.said(x, year)] + DmCast.said_of(cast, x, year).filter(func(w): return w != "legendary action") + ([str(x.words)] if str(x.words) != "" else [])
 		var names := K.VB(0, [K.L(str(a.name), t.fb, 14, t.text, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true}),
 			K.L(" · ".join(info), t.fb, 11, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
 		var row := K.HB(6, [K.expand(names)])
@@ -1168,7 +1169,7 @@ static func _legendary(mv, tk: Dictionary, st: Dictionary, state: Dictionary) ->
 			use.name = "LegUse"
 			row.add_child(K.center_v(use))
 		v.add_child(K.P({"fill": Color(t.accent, 0.04), "radius": 8, "border": Color(t.accent, 0.3), "bw": 1.0}, row, [10, 4, 6, 4]))
-	var back := DmCast.last_row(mv, tk, state, Monsters.year_of(tk), true)
+	var back := DmCast.last_row(mv, tk, state, Monsters.cast_year(tk), true)
 	if back != null:
 		v.add_child(back)
 	if lr_day.size():
@@ -1287,7 +1288,7 @@ static func leg_use(mv, tk: Dictionary, st: Dictionary, a: Dictionary, state: Di
 	var t: Dictionary = mv.t
 	var sp := DmCast.Cast.legend(st, a)
 	if sp.size():
-		await DmCast.cast(mv, tk, st, state, sp, sp.spells[0], Monsters.year_of(tk), false, false)
+		await DmCast.cast(mv, tk, st, state, sp, sp.spells[0], Monsters.cast_year(tk), false, false)
 		return
 	var lines := []
 	# Pounce's "makes one Rend attack": its Rend, rolled; "one Claw or Tail attack": the DM picks above.
@@ -3317,7 +3318,8 @@ static func adv_rules(mv, tk: Dictionary, st: Dictionary, a: Dictionary) -> Dict
 	var types := {}
 	for d in a.get("dmg", []):
 		types[str(d.get("type", ""))] = 1
-	var worn: Dictionary = ItemRules.against_you(sh, ranged, tc, who, spell_hit(a, types), str(st.get("type", ""))) if not sh.is_empty() else {"dis": [], "ac": 0, "no_crit": ""}
+	var sensed: bool = Sight.sees_unseen(Sight.of_tok(net, tk), at * MP.feet(mv.current()), "Blinded" in _fight_conds(net, str(tk.get("id", ""))))  # (Blur)
+	var worn: Dictionary = ItemRules.against_you(sh, ranged, tc, who, spell_hit(a, types), str(st.get("type", "")), sensed) if not sh.is_empty() else {"dis": [], "ac": 0, "no_crit": ""}
 	ex.dis_more.append_array(worn.dis)
 	# Reckless Attack on (core/effects.gd): attacks against them have advantage until their next turn
 	# (both years; Duet's SRD check, 2026-12-17: the toggle's "against" was never read).

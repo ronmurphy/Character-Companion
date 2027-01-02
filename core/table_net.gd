@@ -2563,12 +2563,18 @@ func naps(id: String) -> bool:
 	var e: Dictionary = Fight.entry(fight, id) if in_fight() else {}
 	return e.get("conds", []).any(func(c): return Fight.holds_of(e, str(c.n)).any(func(x): return x.get("wake", false) == true)) or TurnDue.hurting(self, e).size() > 0
 
+# Not what this same swing put on: a rogue's Knock Out (ui/after_hit.gd _turn, its line's id and a k) comes "immediately after
+# the attack's damage is dealt", and that's all its dice, a smite's or a gift's that come after it too (Duet, 2027-01-02, M3).
+func _same_swing(key: String, uid: String) -> bool:
+	var A = load("res://ui/after_hit.gd")
+	return key != "" and uid.ends_with("k") and A.swing(uid.trim_suffix("k")) == A.swing(key)
+
 func wake(id: String, n := 0, key := "") -> Array:
 	var off := []
 	if in_fight():
 		var e: Dictionary = load("res://core/fight.gd").entry(fight, id)
 		for c in e.get("conds", []):
-			for h in Fight.holds_of(e, str(c.n)).filter(func(x): return x.get("wake", false) == true and (key == "" or str(x.get("uid", "")) != key + "k")).slice(0, 1):  # (not what this same hit put on: Knock Out, ui/after_hit.gd _turn)
+			for h in Fight.holds_of(e, str(c.n)).filter(func(x): return x.get("wake", false) == true and not _same_swing(key, str(x.get("uid", "")))).slice(0, 1):
 				var by: Dictionary = h.by if h.get("by") is Dictionary else {}
 				off.append({"n": str(c.n), "uid": str(h.get("uid", "")), "left": int(h.get("left", -1)), "by": str(by.get("dev", "")), "spell": str(by.get("spell", "")), "sec": c.get("sec", false) == true, "seen": c.get("seen", false) == true, "again": str(h.get("again", "")), "since": str(h.get("since", "")), "then": U.dg(h, "then"), "only": h.get("only", false) == true, "of": U.dg(h, "of")})
 	if off.size():
@@ -8242,9 +8248,10 @@ func _fight_apply_one(from: String, op: Dictionary, tokens: Array = []) -> void:
 				return
 		"mastery_used":
 			# The attack roll it counted for: a sapped monster's (the DM), or a player's next attack on the
-			# one they vexed (their own device), or anyone's on one that saved against 2024's Stunning Strike.
+			# one they vexed (their own device), or anyone's on one that saved against 2024's Stunning Strike, or has a
+			# barbarian's Sundering Blow on it (a natural 1, which the DM's device never gets).
 			var mb := str(op.get("by", "")).left(40)
-			if e.is_empty() or not (dm_ok or (str(op.get("p", "")) == "Vex" and mb != "" and from != "" and str(Fight.entry(fight, mb).get("dev", "")) == from) or (str(op.get("p", "")) in ["Daze", "Guiding"] and _dev_in(fight, from))):
+			if e.is_empty() or not (dm_ok or (str(op.get("p", "")) == "Vex" and mb != "" and from != "" and str(Fight.entry(fight, mb).get("dev", "")) == from) or (str(op.get("p", "")) in ["Daze", "Guiding", "Sunder"] and _dev_in(fight, from))):
 				return
 			if not Fight.mast_use(fight, id, str(op.get("p", "")), mb):
 				return
@@ -9284,14 +9291,14 @@ func save_more(ab: String, h := {}) -> Dictionary:
 func my_charm() -> int:
 	if ch.is_empty() or is_dm_profile(ch) or not Eff.has_feature(ch, "Countercharm"):
 		return 0
-	var out: bool = load("res://core/play.gd").cant_act(ch) != "" or my_down() != ""
+	var out: bool = load("res://core/play.gd").cant_act(ch) != "" or my_down() != "" or (U.dg(ch, "state").get("hushed", false) == true and not Edition.is_2024(ch))
 	if Edition.is_2024(ch):
 		return 0 if out else 24
 	var key := str(U.dg(ch, "state").get("charming", ""))
 	if key == "":
 		return 0
 	if out:
-		ch.state.erase("charming")  # "The performance ends early if you are incapacitated"
+		ch.state.erase("charming")  # "The performance ends early if you are incapacitated or silenced"
 		_saved()
 		return 0
 	var next := "%s/%d/%s" % [key.get_slice("/", 0), int(key.get_slice("/", 1)) + 1, key.get_slice("/", 2)]
@@ -9388,7 +9395,8 @@ func turn_use(kind: String, what := "") -> void:
 # list, 2026-12-21, #1: a Longsword swing, then the off-hand attack with a Dagger, went without a word.
 # SRD 5.1 Two-Weapon Fighting: "When you take the Attack action and attack with a light melee weapon";
 # SRD 5.2's Light property: "When you take the Attack action on your turn and attack with a Light
-# weapon". The turn keeps known_swings (those seen) and light_swung (one was with such a weapon); a
+# weapon". The turn keeps known_swings (those seen), light_swung (one was with such a weapon) and light_with (which
+# one, by its item; "" once two were: the extra attack is with "a different" one, both years); a
 # swing only marked (rolled at the table) isn't seen, so it says nothing either way.
 func swung(a: Dictionary) -> void:
 	var tu := my_turn()
@@ -9396,6 +9404,8 @@ func swung(a: Dictionary) -> void:
 		return
 	tu.known_swings = int(tu.get("known_swings", 0)) + 1
 	if light_weapon(a, Edition.of(ch) if ch is Dictionary and not ch.is_empty() else "2014"):
+		var it := str(a.get("item", ""))
+		tu.light_with = it if not tu.get("light_swung", false) or str(tu.get("light_with", "")) == it else ""
 		tu.light_swung = true
 	# Martial Arts' bonus strike, SRD 5.1: "when you use the Attack action with an unarmed strike or a
 	# monk weapon" (Duet's morning look, 2026-12-22, #5: a longbow opened it). 2014's Grapple and Shove
@@ -9847,7 +9857,8 @@ func spirits_on(tk: Dictionary) -> Array:
 			continue
 		var dev := my_id() if x.get("me", false) else str(x.owner)
 		for a in auras_of(dev):
-			if a is Dictionary and str(a.get("name", "")) == "Spirit Guardians" and Pick.gap(x, tk) * grid_feet() <= int(a.get("feet", 15)):
+			if a is Dictionary and str(a.get("name", "")) == "Spirit Guardians" and Pick.gap(x, tk) * grid_feet() <= int(a.get("feet", 15)) \
+					and not Pick.walled(Walls.sight_walls(host_rec(), "aim"), x, tk, true):
 				out.append(dev)
 	return out
 

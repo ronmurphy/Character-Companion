@@ -7499,7 +7499,7 @@ static func speed_feet(sp: String, best := false, walk := false) -> int:
 	if not walk:
 		for m in RegEx.create_from_string("(?i)\\b(?:%s) (\\d+)" % ("fly|swim|climb|burrow" if best else "fly")).search_all(sp):
 			ft = maxi(ft, int(m.get_string(1)))
-	if ft < 10:
+	if ft < 10 and not (walk and ft > 0):  # (a Prone giant owl crawls and gets up by its feet, 5 ft; with none at all, by its best)
 		for m in all:
 			ft = maxi(ft, int(m.get_string(1)))
 	return ft
@@ -7519,9 +7519,9 @@ func is_prone(tk: Dictionary) -> bool:
 	return net != null and net.in_fight() and "Prone" in DmCard._fight_conds(net, str(tk.get("id", "")))
 
 # What a square costs it on its turn: more while it crawls or drags someone along (core/reminders.gd
-# step_cost).
-func step_cost(tk: Dictionary, at := Vector2i(-1, -1), rough := false) -> int:
-	if not is_turn_of(tk):
+# step_cost). own: by a move of its own off it (a legendary Pounce), the same.
+func step_cost(tk: Dictionary, at := Vector2i(-1, -1), rough := false, own := false) -> int:
+	if not is_turn_of(tk) and not own:
 		return 2 if rough else 1
 	var net = TableNet.running(get_tree()) if is_inside_tree() else null
 	return Reminders.step_cost(net, Fight.entry(net.fight, str(tk.id)), goes_slow(tk), at, rough) if net != null else (2 if rough else 1)
@@ -7765,7 +7765,7 @@ func walk_into_reach(i: int, j: int, reach: int, budget := -1) -> Dictionary:
 	var foot := Footing.of(TableNet.running(get_tree()) if is_inside_tree() else null, current(), tk, here)
 	if way_of(tk) == "" and Footing.monster_flies(tk, is_prone(tk)):
 		foot = {"shut": foot.get("shut", {})}
-	foot = Footing.priced(foot, step_cost(tk), step_cost(tk, Vector2i(-1, -1), true))
+	foot = Footing.priced(foot, step_cost(tk, Vector2i(-1, -1), false, budget >= 0), step_cost(tk, Vector2i(-1, -1), true, budget >= 0))
 	var g: Dictionary = current().get("grid", {})
 	var walls: Array = Walls.of(current())
 	# Through doors: a shut one opens as it gets there (the user, 2026-12-10), on every screen; not a

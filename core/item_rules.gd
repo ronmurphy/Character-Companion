@@ -466,7 +466,7 @@ static func elemental_ring(ch: Dictionary, st: Dictionary) -> String:
 # (Arrow-Catching Shield, +2 against ranged attacks), spell: it's a spell attack (Spellguard Shield), no_crit: the armour that turns a critical hit
 # into a normal one (Adamantine), or ""}.
 const NO_MOVE := ["Grappled", "Incapacitated", "Paralyzed", "Petrified", "Restrained", "Stunned", "Unconscious"]
-static func against_you(ch: Dictionary, ranged: bool, conds: Array, who: String, spell := false, by := "") -> Dictionary:  # by: the attacker's creature type
+static func against_you(ch: Dictionary, ranged: bool, conds: Array, who: String, spell := false, by := "", sensed := false) -> Dictionary:  # by: the attacker's creature type; sensed: core/item_play.gd against
 	var out := {"dis": [], "ac": 0, "no_crit": ""}
 	if spell and not wearing(ch, "Spellguard Shield").is_empty():
 		out.dis.append("%s's Spellguard Shield" % who)
@@ -476,7 +476,7 @@ static func against_you(ch: Dictionary, ranged: bool, conds: Array, who: String,
 	var no_go: Array = P.SPEED_ZERO if load("res://core/edition.gd").is_2024(ch) else NO_MOVE
 	if not wearing(ch, "Cloak of Displacement").is_empty() and not hurt and P.speed_zero(ch) == "" and not conds.any(func(c): return str(c) in no_go):
 		out.dis.append("%s's Cloak of Displacement" % who)
-	for n in load("res://core/item_play.gd").against(ch, by):  # a Robe of Scintillating Colors dazzling (core/item_play.gd)
+	for n in load("res://core/item_play.gd").against(ch, by, sensed):  # a Robe of Scintillating Colors dazzling (core/item_play.gd)
 		out.dis.append("%s's %s" % [who, n])
 	if ranged and not wearing(ch, "Arrow-Catching Shield").is_empty():
 		out.ac = 2

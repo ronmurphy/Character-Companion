@@ -3650,8 +3650,8 @@ func rail_attack(a: Dictionary, bonus := "", opp := false, free := "") -> void:
 	_feeble(a, dm, rr)
 	await _after(a, true, int(h[1]), int(dm[1]) + int(rr.add), rr, h[2] == 20 or auto)
 	_dmg_thrown(dm, int(rr.add))
-	if free == "":
-		_cleave_watch(a)
+	if free in ["", "True Strike"]:
+		_cleave_watch(a if free == "" else _plain_swing(a))
 	_send_attack(str(a.name), int(h[1]), h[2] == 20, int(dm[1]) + int(rr.add), _dmg_type(a), false,
 		{"rolls": _hit_rolls(h) + [CombatLog.roll("damage", str(dm[0]))] + _said_rolls(rr.lines), "parts": rr.parts, "mastery": mast, "critical": h[2] == 20 or auto}.merged({"miss_half": true} if half else {}).merged(GearUse.on_hit("net", _rules() == "2024") if a.has("net") else {}).merged({"wm": "magic"} if a.has("ammo") else {}).merged({"melee": true} if a.get("opp", false) == true and a.get("ranged", false) != true else {}).merged(_emp_watch(int(emp.cost), half)))  # (its last magic arrow is gone from the bow by now)
 	if half:
@@ -4050,6 +4050,9 @@ func _nat1_said(what: String, h: Array, at := {}, mine := true) -> void:
 		return
 	if mine:
 		_studied_miss(net, {"to_id": str(tg.get("id", "")), "nat1": true})
+	# (2024's Sundering Blow: this was "the next attack roll made by another creature".)
+	var HC = load("res://ui/hit_card.gd")
+	HC.sunder_off(net, str(tg.get("id", "")), HC.sundered(net, str(tg.get("id", "")), str(net.my_entry().get("id", "")) if mine else str(Steed.of(ch).get("id", ""))))
 	_dice_go()
 	_hand.then(net.log_put.bind({"k": "hit", "from": "%s (%s)" % [what, str(U.dg(ch, "identity").get("name", ""))], "to": str(tg.get("name", "")), "art": str(tg.get("art", "")),
 		"monster": true, "miss": true, "undone": false, "rolls": _hit_rolls(h), "roller": net.my_id(), "at": Time.get_unix_time_from_system()}))
@@ -6553,6 +6556,11 @@ var _cleaved := ""  # the turn it was used in (anyone's: an opportunity attack c
 func _turn_now(net) -> String:
 	return "%s:%d:%s" % [str(net.fight.get("id", "")), int(net.fight.get("round", 0)), str(net.fight.get("cur", ""))] if net != null and net.in_fight() else ""
 
+# True Strike's hit cleaves as any does, and the second attack is the weapon's own: no spell's ability, type or dice on it.
+func _plain_swing(a: Dictionary) -> Dictionary:
+	var own: Array = s.attacks.filter(func(x): return str(x.get("kind", "")) == "weapon" and str(x.name) == str(a.name))
+	return {} if own.is_empty() else own[0].merged({"readied": a.get("readied", false) == true})
+
 func _cleave_watch(a: Dictionary) -> void:
 	var net = _table()
 	if str(a.get("mastery", "")) != "Cleave" or not a.has("cleave") or not _dm_hears() or (_cleaved != "" and _cleaved == _turn_now(net)):
@@ -8786,6 +8794,15 @@ func _ritual_now(sp: Dictionary) -> bool:
 	return await _ask_type("%s, a ritual" % str(sp.name), ["cast", "no"], "", {"cast": "Cast it anyway", "no": "Not now"}, "in a fight?",
 		"It takes 10 minutes longer than the spell: 100 rounds, and your concentration all the while.") == "cast"
 
+# A reaction spell (Counterspell, Feather Fall, Shield) with the reaction spent: "you can't take another one until the
+# start of your next turn" (both years). Asked, not refused: the mark may be a slip, or the DM's word (Duet, 2027-01-02, 1).
+func _react_again(sp: Dictionary) -> bool:
+	var net = _table()
+	if net == null or _cast_kind(sp) != "reaction" or not net.reaction_spent():
+		return true
+	return await _ask_type(str(sp.name), ["cast", "no"], "", {"cast": "Cast anyway", "no": "Not now"}, "your reaction is used",
+		"It's one a round, back as your next turn starts.") == "cast"
+
 # The dice a spell with no to-hit rolls as it's cast (its damage, its healing, Sleep's hit points), known before its slot
 # goes: {title, dice, plus, note}, or {} when none, or its to-hit asks first. As _cast rolls them.
 func _first_roll(i: int, sp: Dictionary, at_level: int, when: String, sc: Dictionary, heal_to: Array) -> Dictionary:
@@ -8919,6 +8936,11 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	var full: bool = quick or (meta.size() > 0 and (meta.size() >= Metamagic.most(ch)
 		or int(Metamagic.points(ch).get("left", 0)) <= Metamagic.cost_all(ch, meta, _cast_level(i, at_level))))
 	if not pw and not out and _no_casting(str(sp.name), sp, again, full, "Subtle" in meta):
+		return
+	if not await _react_again(sp):
+		return
+	i = _spell_again(i, sp)
+	if i < 0:
 		return
 	# Readied (the Ready action): cast off your turn, with your reaction.
 	var rd: bool = out or not quick and _cast_kind(sp) == "cast" and _table() != null and not _table().lock_off and _table().readied()

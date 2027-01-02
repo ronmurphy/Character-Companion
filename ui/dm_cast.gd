@@ -69,7 +69,7 @@ static func box(mv, tk: Dictionary, st: Dictionary, state: Dictionary) -> Contro
 	if groups.is_empty():
 		return null
 	var t: Dictionary = mv.t
-	var year := Monsters.year_of(tk)
+	var year := Monsters.cast_year(tk)
 	var col := K.VB(5)
 	col.name = "Spells"
 	var fl := K.flow(6, 4)

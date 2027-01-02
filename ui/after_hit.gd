@@ -122,6 +122,10 @@ static func keep(s: Dictionary) -> void:
 static func lately(log_id: String) -> Dictionary:
 	return _lately.get(log_id, {})
 
+# The swing a History line is of: its own, or the one its dice ride on (Sneak Attack's, a smite's, a goliath's gift).
+static func swing(log_id: String) -> String:
+	return str(lately(log_id).get("rides", log_id))
+
 # A player's picks for a hit of theirs (r.after), onto it and its card, up still or put up again. False when that hit
 # isn't known here (the DM's app started since): then it's a card of its own (ui/hit_card.gd player_attack).
 static func came(tree: SceneTree, t: Dictionary, r: Dictionary, net) -> bool:

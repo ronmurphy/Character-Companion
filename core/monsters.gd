@@ -182,6 +182,11 @@ static func year_of(tk: Dictionary) -> String:
 		return str(tk.ed) if str(tk.get("ed", "")) in Edition.EDITIONS else table_year()
 	return "2024" if str(st.get("ed", "")) == "2024" else "2014"
 
+# The rules its spells go by: the DM's own that counts for both years has none of its own, so its token's, else the table's.
+static func cast_year(tk: Dictionary) -> String:
+	var y := year_of(tk)
+	return y if y != "" else _year(str(tk.get("ed", "")))
+
 # The same creature in a year's SRD ("goblin" ↔ "goblin-warrior"), "" when that year has none.
 static func counterpart(key: String, year: String) -> String:
 	var k := key

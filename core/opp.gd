@@ -58,15 +58,19 @@ static func reacted(net, o: Dictionary, used := {}) -> bool:
 		return true
 	return is_monster(o) and str(used.get(id, "-")) == str(net.fight.get("round", ""))
 
+# The feet one of a stat block's melee attacks reaches ("reach 10 ft."), 5 when it doesn't say.
+static func arm(a: Dictionary) -> int:
+	var m := RegEx.create_from_string("reach (\\d+) ft").search(str(a.get("desc", "")))
+	return int(m.get_string(1)) if m != null else 5
+
 # How far it reaches, in squares of `feet`: a monster's longest melee attack ("reach 10 ft."); a player's
 # longest melee weapon on their sheet as this device has it (a glaive's Reach: 10 ft.), else 5 ft.
 static func reach(net, o: Dictionary, feet: int) -> int:
 	var ft := 5
 	if is_monster(o):
 		for a in Monsters.of(o).get("actions", []):
-			var m := RegEx.create_from_string("reach (\\d+) ft").search(str(a.get("desc", "")))
-			if str(a.get("desc", "")).begins_with("Melee") and m != null:
-				ft = maxi(ft, int(m.get_string(1)))
+			if str(a.get("desc", "")).begins_with("Melee"):
+				ft = maxi(ft, arm(a))
 	else:
 		var sh: Dictionary = net.sheet_for(str(o.get("owner", ""))) if net != null and str(o.get("owner", "")) != "" else {}
 		if not sh.is_empty():
