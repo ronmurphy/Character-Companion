@@ -40,7 +40,7 @@ Add an item, loot). `equipment` is this section's own. 2024's Attunement and wea
 | Ammunition: one a shot; half back after the fight | p. 64 | p. 89 | `core/ammo.gd`, when the DM counts it | ammo | right |
 | Finesse: STR or DEX | p. 64 | p. 89 | `core/engine.gd compute`: the better one, a Dart's too | equipment | **fixed** |
 | Heavy: 2014 Small creatures; 2024 STR or DEX 13 | p. 65 | p. 89 | `core/engine.gd compute` | srd_fixes2 | right |
-| Light: the other weapon as a bonus action, no modifier to damage | p. 65 | p. 89 | `core/bonus.gd`, `ui/turn_ui.gd _offhand_list` | bonus, bonus_ui | right |
+| Light: the other weapon as a bonus action, no modifier to damage | p. 65 | p. 89 | `core/bonus.gd`, `ui/turn_ui.gd _offhand_list`. "A different" one: the only one you swung gets a word on its line, never refused (`_same_hand`, 2027-01-02) | bonus, bonus_ui, duet02_fight | **fixed** |
 | Light, 2024: any Light weapon, a Hand Crossbow too | | p. 89 | `core/engine.gd compute` (offhand), `core/bonus.gd` | equipment | **fixed** |
 | Loading: one shot an action | p. 65 | p. 90 | `ui/sheet.gd _loading_block`: one from each weapon, two of a kind two | equipment | **fixed** |
 | Range: disadvantage past normal, none past long | p. 65 | p. 90 | `ui/sheet.gd _target_fx`, `ui/target_pick.gd`, `ui/dm_card.gd` | bonus_ui | right |

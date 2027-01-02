@@ -22,7 +22,7 @@ made from the books by `tools/srd_classes.py`.
 |---|---|---|---|---|---|
 | Rage: resistance, advantage on Strength checks and saves, more damage, no spells, no heavy armor | p. 8 | p. 28 | `core/effects.gd TOGGLES`, `core/engine.gd` | srd_fixes | right |
 | Rage damage: 2014 melee only, 2024 a thrown weapon and an Unarmed Strike too | p. 8 | p. 29 | `core/engine.gd` attacks, `thrownDamage` | srd_fixes | right |
-| How long a Rage lasts and what keeps it going | p. 8 | p. 29 | `core/effects.gd` `rage_turn_end`, `rage_kept` | srd_fixes2, class_play | right |
+| How long a Rage lasts and what keeps it going | p. 8 | p. 29 | `core/effects.gd` `rage_turn_end`, `rage_kept`. 2024: a foe made to save keeps it going too, by Intimidating Presence, Turn Undead, Divine Spark or Abjure Foes (`ui/turn_ui.gd _rage_saves`, 2027-01-02) | srd_fixes2, class_play, duet02_fight | **fixed** |
 | One Rage back on a short rest | | p. 29 | `core/play.gd short_rest` | class_play | right |
 | Unlimited Rages at 20 | p. 8 | (6, p. 28) | `core/effects.gd endless_rage`; the maker, the level-up and the sheet say "unlimited" | class_play, duet30_char | **fixed** |
 | Unarmored Defense: 10 + DEX + CON, shield allowed | p. 8 | p. 29 | `core/engine.gd` AC | maker | right |
@@ -34,7 +34,7 @@ made from the books by `tools/srd_classes.py`.
 | Feral Instinct: advantage on initiative; 2014 acts when surprised by raging | p. 9 | p. 29 | `core/maker.gd class_mods`, `core/table_net.gd feral_instinct` | surprise | right |
 | Instinctive Pounce: half your Speed with the Rage's bonus action | | p. 29 | The feet added to the turn's, opportunity attacks and all (`ui/turn_ui.gd _bonus_do`) | everyday | **fixed** |
 | Brutal Critical: 1, 2, 3 more dice at 9, 13, 17 | p. 9 | (gone) | `core/play.gd crit_more` | srd_fixes | right |
-| Brutal Strike: no advantage, +1d10 and an effect; 2d10 and two effects at 17 | | p. 29–30 | Built 2026-12-24: a button on the turn's bar, the effect asked after the hit (core/class_play.gd brutal; ui/sheet.gd _brutal_ask) | channel | **fixed** |
+| Brutal Strike: no advantage, +1d10 and an effect; 2d10 and two effects at 17 | | p. 29–30 | Built 2026-12-24: a button on the turn's bar, the effect asked after the hit (core/class_play.gd brutal; ui/sheet.gd _brutal_ask). Sundering Blow's +5 is used by the next attack roll of someone else, a natural 1 too (`ui/hit_card.gd sundered`, 2027-01-02) | channel, duet02_fight | **fixed** |
 | Relentless Rage: a CON save at 0 HP, DC 10 and 5 more each time | p. 9 | p. 30 | `core/play.gd zero_hp`; the app rolls it | class_play | **fixed** |
 | Persistent Rage: doesn't end early | p. 9 | p. 30 | `core/effects.gd persistent` | class_play | **fixed** |
 | Persistent Rage: all Rages back at initiative, once a long rest | | p. 30 | `core/play.gd at_initiative`, when none is left | class_play | **fixed** |
@@ -57,7 +57,7 @@ made from the books by `tools/srd_classes.py`.
 | Jack of All Trades: half the bonus on other checks; 2014 on initiative too | p. 12 | p. 32 | `core/engine.gd` | srd_fixes | right |
 | Song of Rest: a d6 (d8, d10, d12) more for each who spends Hit Dice | p. 12 | (gone) | `core/class_play.gd song`, `core/table_net.gd song_here`, `ui/sheet.gd _song_roll` | class_play | **fixed** |
 | Expertise at 3 and 10 (2024: 2 and 9) | p. 13 | p. 32 | `core/maker.gd expertise_at` | build_plan | right |
-| Countercharm: 2014 an action, advantage within 30 ft; 2024 a reaction, the failed save again | p. 13 | p. 33 | 2014: an action in the turn's list; friends' phones give the advantage while it lasts (`core/table_net.gd my_charm`, `charmer`). 2024: on the failed save's card, the bard's player saying yes at the table (`core/again.gd`). Players' saves only: a creature on the party's side rolls on the DM's device, which doesn't ask | everyday | **fixed** |
+| Countercharm: 2014 an action, advantage within 30 ft; 2024 a reaction, the failed save again | p. 13 | p. 33 | 2014: an action in the turn's list; friends' phones give the advantage while it lasts (`core/table_net.gd my_charm`, `charmer`). 2024: on the failed save's card, the bard's player saying yes at the table (`core/again.gd`). Players' saves only: a creature on the party's side rolls on the DM's device, which doesn't ask. 2014's ends in a Silence too, 2024's doesn't name it (2027-01-02) | everyday, duet02_fight | **fixed** |
 | Magical Secrets: any class's (2014), Cleric, Druid and Wizard lists (2024) | p. 13 | p. 33 | `core/spell_list.gd` | spell_add, srd_review2 | right; 2014's count of two at 10, 14 and 18 isn't watched |
 | Superior Inspiration: at initiative, one (2024: two) ready | p. 13 | p. 33 | `core/play.gd at_initiative` | class_play | **fixed** |
 | Words of Creation: Power Word Heal and Kill prepared, a second target |  | p. 33 | `data/srd_origins.json` class_spells; the second target by hand |  | **partly**: Always prepared, yes; the cast doesn't ask for a second creature within 10 ft of the first. [S · rare] |

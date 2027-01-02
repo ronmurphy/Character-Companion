@@ -812,6 +812,8 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	elif nat1:
 		s.kind = "roll"
 		lands = false
+		if old.is_empty():
+			sunder_off(net, id, sundered(net, id, _from_id(net, r)))  # an attack roll too, whatever it was
 		s.how = "a natural 1"
 		s["short"] = s.how
 		s["options"] = [{"t": "Graze" if not splash else ("The splash" if str(r.get("attack", "")) == "Acid Arrow" else "Half of it"), "k": gz[0], "up": gz[2], "on": false}, {"t": "Undo", "k": 0, "on": false, "undo": true}]
@@ -819,7 +821,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		s.kind = "roll"
 		# 2024's Sundering Blow: the next attack roll on it by another creature than the one who did it: +5.
 		var by_id := _from_id(net, r)
-		var broke: Array = (Fight.entry(net.fight, id).get("mast", []) as Array).filter(func(m): return str(m.get("p", "")) == "Sunder" and str(m.get("by", "")) != by_id) if net.in_fight() and Fight.entry(net.fight, id).get("mast") is Array else []
+		var broke := sundered(net, id, by_id)
 		if not old.is_empty():
 			broke = [old.sunder] if old.has("sunder") else []  # its +5 was this roll's
 		if broke.size():
@@ -828,9 +830,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 			r["roll"] = int(r.roll) + Mastery.SUNDER
 			s.rolls.append(CombatLog.roll("%s's Sundering Blow" % str(broke[0].get("name", "?")), "+5 to hit"))
 		if broke.size() and not old.has("sunder"):
-			if str(net.role) == "guest":  # here at once too: Scorching Ray's next ray comes before the host's copy does
-				Fight.mast_use(net.fight, id, "Sunder", str(broke[0].by))
-			net.fight_op({"op": "mastery_used", "id": id, "p": "Sunder", "by": str(broke[0].by)})
+			sunder_off(net, id, broke)
 		if ac > 0:
 			s["cov"] = {"n": 0, "auto": _auto_cover(tree, net, r, id), "ac": ac, "roll": int(r.roll), "crit": r.get("crit", false) == true, "sure": r.get("sure", false) == true}
 			var cov0: Dictionary = old.get("cov", {})  # the cover it had, the DM's own call on it too
@@ -953,7 +953,7 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 	# On every map (ui/fx/attack_fx.gd): it hits, misses, dodges (a DEX save made) or shrugs it off.
 	attack_fx_line(net, r, id, "hit" if lands else ("miss" if s.kind == "roll" and not edge.none else ("save" if str(r.get("save_ab", "")).to_lower().begins_with("dex") else "resist")))
 	var holder := _dm_holder(tree, s)
-	if s.kind == "roll":
+	if s.kind == "roll" or s.has("rides"):  # (a poison's dice with a save: core/table_net.gd wake asks whose they are)
 		AfterUi.keep(s)
 	var hits: Array = holder.get_meta("hits")
 	var at := hits.find_custom(func(x): return is_same(x, old)) if not old.is_empty() else -1
@@ -963,6 +963,18 @@ static func player_attack(tree: SceneTree, t: Dictionary, r: Dictionary, net, d2
 		hits.append(s)
 	holder.set_meta("s", s)
 	_dm_apply(tree, t, net, s, holder, first)
+
+# 2024's Sundering Blow on it ("the next attack roll made by another creature"): those by another than by_id. Used by that
+# roll, and by a natural 1 the DM's device never gets (ui/sheet.gd _nat1_said).
+static func sundered(net, id: String, by_id: String) -> Array:
+	return U.ag(Fight.entry(net.fight, id), "mast").filter(func(m): return str(m.get("p", "")) == "Sunder" and str(m.get("by", "")) != by_id) if net.in_fight() else []
+
+static func sunder_off(net, id: String, broke: Array) -> void:
+	if broke.is_empty():
+		return
+	if str(net.role) == "guest":  # here at once too: Scorching Ray's next ray comes before the host's copy does
+		Fight.mast_use(net.fight, id, "Sunder", str(broke[0].by))
+	net.fight_op({"op": "mastery_used", "id": id, "p": "Sunder", "by": str(broke[0].by)})
 
 # What hangs on the hit points the creature has as the spell reaches it (SRD 5.1 and 5.2): the DM's device has them,
 # the caster's hasn't, and isn't told. dies: at 0 whatever it has left.

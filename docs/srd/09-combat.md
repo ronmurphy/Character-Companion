@@ -14,7 +14,7 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 | Ties: the DM or the players decide | p. 90 | p. 13 | By Dexterity, a player's own from their sheet (it counted as 10; `core/table_net.gd _init_dex`, `core/fight.gd set_init`); the DM can move entries | surprise | **fixed** |
 | Surprise: 2014 no move, action or reaction on the first turn; 2024 disadvantage on initiative | p. 90 | p. 13 | `core/fight.gd` | surprise | right |
 | One action and one bonus action, on your turn | p. 90 | p. 14 | `core/table_net.gd act_block` | turn_lock | right |
-| One reaction, back at your own turn's start | p. 90 | p. 15 | `core/table_net.gd my_turn` | move | right |
+| One reaction, back at your own turn's start | p. 90 | p. 15 | `core/table_net.gd my_turn`. A reaction spell cast with it spent asks first, "Cast anyway" (`ui/sheet.gd _react_again`, 2027-01-02) | move, duet02_fight | **fixed** |
 | One free object interaction | p. 91 | p. 14 | A door, opened or shut on your turn, is the free object, as gear is (the turn's `obj`); a second one takes the action (`ui/door_card.gd cost_now`). Other things: by talking | turn_ways | **fixed** |
 
 ## Movement
@@ -22,7 +22,7 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | Breaking up a move; switching walk and fly | p. 91 | p. 14 | `ui/turn_ui.gd move_left` | move | right |
-| Standing up costs half the speed; crawling costs double | p. 91 | p. 14 | `ui/turn_ui.gd`, `ui/map_view.gd stand_up`, `core/reminders.gd step_cost` | reminders, move | right |
+| Standing up costs half the speed; crawling costs double | p. 91 | p. 14 | `ui/turn_ui.gd`, `ui/map_view.gd stand_up`, `core/reminders.gd step_cost`; a legendary move off its turn crawls too (2027-01-02) | reminders, move, duet02_fight | **fixed** |
 | Dropping Prone for free | p. 91 | p. 14 | "Drop prone · free" on the Move tile (`ui/turn_ui.gd _drop_prone`) and on the DM's line for a creature (`ui/map_view.gd drop_prone`); not at Speed 0 in 2024; Reset, or a second tap before it moves on, takes it back | fight_moves | **fixed** |
 | Difficult terrain costs double | p. 91 | p. 14 | `core/footing.gd`: the DM's Rough ground; crawling over it, three | rough_ground | **fixed** |
 | Moving through others: an ally yes; a hostile one only if two sizes apart (2024 also Incapacitated or Tiny) | p. 92 | p. 14 | `core/footing.gd passes`, for players and monsters; Halfling Nimbleness, a swarm, a ghost, the elementals' Forms | rough_ground | **fixed** |
@@ -53,7 +53,7 @@ actions' full words are in the Rules Glossary ([section 11](11-conditions-glossa
 | Long range: disadvantage; past it, no attack | p. 95 | p. 15 | `core/attack_mode.gd`, `ui/dm_card.gd adv_rules` | unit | right |
 | A monster's single range ("range 120 ft."): no attack past it | p. 95 | p. 15 | A word on the attack's row when the target is past it (`ui/dm_card.gd adv_rules`); Roll still works, the DM decides | monster_magic | **fixed** |
 | Ranged with an enemy within 5 ft that sees you and isn't Incapacitated: disadvantage | p. 95 | p. 15 | `ui/dm_card.gd adv_rules`, `ui/sheet.gd _target_fx`: not one that is Stunned, Blinded or otherwise can't see or act, but for one with blindsight (2027-01-01). An NPC counts by its mood on the DM's card; on the player's, which isn't told it, once it goes for one of the party | checks_combat, duet_monsters, duet31_sheet, duet31_fight | **fixed** |
-| Opportunity attacks: what sets one off (leaving reach, seen, not Disengage, teleport or forced) | p. 95 | p. 15 | `core/opp.gd`. In the dark of the DM's map (`in_dark`): a player who doesn't see the creature leave isn't asked; for a player's walk the DM's device answers for a creature that doesn't see them, and the player's stripes stay round every one. A steed nobody rides has one of its own: its player's phone asks (`loose`, `ui/opp_card.gd _its_steed`) | move, srd_1228_table, duet30_char | **fixed** |
+| Opportunity attacks: what sets one off (leaving reach, seen, not Disengage, teleport or forced) | p. 95 | p. 15 | `core/opp.gd`. In the dark of the DM's map (`in_dark`): a player who doesn't see the creature leave isn't asked; for a player's walk the DM's device answers for a creature that doesn't see them, and the player's stripes stay round every one. A steed nobody rides has one of its own: its player's phone asks (`loose`, `ui/opp_card.gd _its_steed`). Only the attacks whose own reach they leave are offered, a monster's and a player's (`ui/opp_card.gd _gets_there`, 2027-01-02) | move, srd_1228_table, duet30_char, duet02_fight | **fixed** |
 | A monster's opportunity attack: advantage, cover, effects | p. 95 | p. 15 | `ui/opp_card.gd`: worked out from the monster's own token | checks_combat | **fixed** |
 | A player's opportunity attack: the target's conditions | p. 95 | p. 15 | `ui/sheet.gd _target_fx`: counted off your turn too | checks_combat | **fixed** |
 | Two light weapons: the bonus attack, no modifier unless negative | p. 95 | glossary | `core/engine.gd`, `core/bonus.gd`; 2014, a shield in that hand: said on its line and under the roll, never refused (2027-01-01) | bonus, bonus_ui, duet31_fight | **fixed** |

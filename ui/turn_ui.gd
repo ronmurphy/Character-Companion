@@ -2999,6 +2999,7 @@ func _action_list() -> void:
 		tu.erase("haste_at")  # no swing before Haste's attack now (core/table_net.gd haste_made)
 		tu.erase("known_swings")  # nor the swings seen (core/table_net.gd swung)
 		tu.erase("light_swung")
+		tu.erase("light_with")
 		tu.erase("monk_swung")
 		tu.erase("ready")
 		tu.action = false
@@ -3629,7 +3630,9 @@ func _bonus_opts() -> Array:
 			e.note = "Used this turn, with Nick"
 		elif str(e.kind) == "offhand" and not _nick_ready(e, tu).is_empty():
 			e["nick"] = _nick_ready(e, tu)
-			e.note = "Nick: with your %s it's part of your Attack action, so your bonus action stays free" % " or ".join(e.nick.map(func(a): return str(a.name)))
+			var nick: Array = e.nick.filter(func(a): return not _same_hand(a, tu))
+			if nick.size():
+				e.note = "Nick: with your %s it's part of your Attack action, so your bonus action stays free" % " or ".join(nick.map(func(a): return str(a.name)))
 		elif str(e.name).begins_with("Martial Arts") and str(e.note) != "":
 			pass  # armor or a shield is on (core/bonus.gd arts_off): that's what to say
 		elif (str(e.name) == "Flurry of Blows" or str(e.name).begins_with("Martial Arts")) and Bonus.rules(ch) != "2024" and not tu.is_empty() and int(tu.get("attacks", 0)) <= int(tu.get("cantrip_took", 0)):
@@ -3642,7 +3645,16 @@ func _bonus_opts() -> Array:
 			e.note = "Attack with an unarmed strike or a monk weapon first: this turn's swings weren't with one"
 		if e.has("hand_no") and str(e.note) != str(e.hand_no):
 			e.note = "%s. %s" % [e.hand_no, e.note]
+		if str(e.kind) == "offhand" and not tu.get("nicked", false):
+			var same: Array = (e.get("weapons", []) as Array).filter(func(a): return _same_hand(a, tu))
+			if same.size():
+				e.note = ("%s. " % e.note if str(e.note) != "" else "") + "You attacked with your %s: this one is with a different light weapon" % str(same[0].name)
 	return opts
+
+# The one light weapon swung this turn, with no second of it in the other hand (two daggers in one row): "a different light
+# melee weapon" (2014), "a different Light weapon" (2024). Said, never refused (Duet, 2027-01-02, M4).
+func _same_hand(a: Dictionary, tu: Dictionary) -> bool:
+	return str(tu.get("light_with", "")) != "" and str(a.get("item", "")) == str(tu.light_with) and int(a.get("qty", 1)) < 2
 
 # 2024's Nick (core/mastery.gd): "When you make the extra attack of the Light property, you can make it as
 # part of the Attack action instead of as a Bonus Action. You can make this extra attack only once per
@@ -4672,6 +4684,7 @@ func channel(first := "") -> void:
 		return
 	var what := str(r.do)
 	var line := ""
+	var asked := false  # a foe was sent a save
 	match what:
 		Channel.TURN:
 			var dice: Array = [load("res://ui/combat_log.gd").roll("Sear Undead", str(rolled[0]))] if rolled.size() else []
@@ -4681,6 +4694,7 @@ func channel(first := "") -> void:
 					Play._state(ch)["turning"] = str(net.fight.get("id", ""))  # over if you're Incapacitated (core/table_net.gd _turning_watch)
 				line = "The DM's screen rolls each one's WIS save (DC %d)." % Channel.dc(ch)
 				undo.ally = "The DM"
+				asked = not (r.ids as Array).is_empty()
 			else:
 				line = "Each undead within 30 ft: a WIS save, DC %d." % Channel.dc(ch)
 			if rolled.size():
@@ -4702,6 +4716,7 @@ func channel(first := "") -> void:
 				if at_table and str(to.kind) == "token" and net.dm_here():
 					net.send_attack(Channel.spark_message(ch, who, to, n, str(r["as"]), [load("res://ui/combat_log.gd").roll("damage", str(rolled[0]))]))
 					undo.ally = "The DM"
+					asked = true
 		Channel.LIFE:
 			var said := []
 			for x in r.give:
@@ -4736,6 +4751,7 @@ func channel(first := "") -> void:
 					net.send_attack(Oath.abjure_message(ch, who, x))
 				line = "The DM's screen rolls each one's WIS save (DC %d)" % Oath.dc(ch)
 				undo.ally = "The DM"
+				asked = true
 		Oath.SENSE:
 			undo.drank = Oath.sense(ch)
 			line = "Ask your DM which celestials, fiends and undead are within 60 ft"
@@ -4743,6 +4759,8 @@ func channel(first := "") -> void:
 				line = "The DM has been asked: the answer comes as a note"
 				undo.ally = "The DM"
 	undo.what = what
+	if fighting and asked:
+		_rage_saves(undo)
 	if fighting and kind == "attack":  # Sacred Weapon in 2024: with the Attack action, which its first swing takes
 		net.my_turn().did.append(what)
 		net.turn_changed.emit()
@@ -4751,6 +4769,12 @@ func channel(first := "") -> void:
 		_bonus_undo_keep(undo)
 	_bonus_saved()
 	_bonus_toast(str(r.do), "%s · %d left" % [line.trim_suffix("."), Channel.left_of(ch, str(r.do))])
+
+# 2024: "Force an enemy to make a saving throw" keeps a Rage going; "Not used after all" takes that back too.
+func _rage_saves(undo: Dictionary) -> void:
+	if Bonus.rules(ch) == "2024":
+		undo.rage_kept = str(Play._state(ch).get("rageKept", ""))
+		Effects.rage_kept(ch, "attack", net.is_my_turn())
 
 # A Berserker's Intimidating Presence (core/class_play.gd DREAD): the DM's screen rolls the saves.
 func dread() -> void:
@@ -4772,7 +4796,10 @@ func dread() -> void:
 		net.send_attack(ClassPlay.dread_message(ch, str(U.dg(ch, "identity").get("name", "")), x, r.more))
 	if fighting:
 		_bonus_mark(kind, what)
-		_bonus_undo_keep({"turn": kind, "what": what, "key": str(from.key), "n": 1 if str(from.key) != "" else 0, "ally": "The DM" if sent else ""})
+		var undo := {"turn": kind, "what": what, "key": str(from.key), "n": 1 if str(from.key) != "" else 0, "ally": "The DM" if sent else ""}
+		if sent:
+			_rage_saves(undo)
+		_bonus_undo_keep(undo)
 	_bonus_saved()
 	_bonus_toast(what, "Frightened until the end of your next turn." if r.more else "%s WIS save (DC %d), or Frightened." % ["The DM's screen rolls each one's" if sent else "A", ClassPlay.dread_dc(ch)])
 
@@ -4939,8 +4966,10 @@ func _bonus_undo_said(u: Dictionary, of: String, tu: Dictionary) -> String:
 		Effects.set_on(ch, str(u.fx), false)
 		back.append("%s is off" % str(u.fx))
 	if u.has("rage_kept"):
-		# Keep raging not used after all: only what kept it before.
-		if str(u.rage_kept) == "":
+		# Keep raging not used after all: only what kept it before. (A swing since keeps it as well.)
+		if int(tu.get("attacks", 0)) > 0:
+			pass
+		elif str(u.rage_kept) == "":
 			Play._state(ch).erase("rageKept")
 		else:
 			Play._state(ch)["rageKept"] = str(u.rage_kept)

@@ -99,7 +99,7 @@ func _rows(tree: SceneTree) -> Array:
 		if Opp.in_dark(net, mv.current() if _rolls_on(mv) else net.host_rec(), tk, who, Vector2i(int(U.num(at[0])), int(U.num(at[1])))):
 			return out  # it doesn't see them leave
 		for a in Monsters.of(tk).get("actions", []):
-			if not str(a.get("desc", "")).begins_with("Melee") or not (a.has("hit") or a.has("dmg")):
+			if not str(a.get("desc", "")).begins_with("Melee") or not (a.has("hit") or a.has("dmg")) or not _gets_there(Opp.arm(a), toks):
 				continue
 			var dmg: Array = (a.get("dmg", []) as Array).map(func(d): return "%s %s" % [str(d.get("dice", "")), str(d.get("type", ""))]) if a.get("dmg") is Array else []
 			out.append([str(a.name), " · ".join(["%+d to hit" % int(a.get("hit", 0))] + dmg), _dm_roll.bind(a, tree)])
@@ -122,8 +122,8 @@ func _rows(tree: SceneTree) -> Array:
 	if sh == null:
 		return out
 	for a in sh.s.get("attacks", []):
-		if not _up_close(a):
-			continue  # a bow or a spell: not an opportunity attack
+		if not _up_close(a) or not _gets_there(TargetPick.arm(a), net.table_tokens()):
+			continue  # a bow or a spell: not an opportunity attack; nor a dagger, when it's the glaive's reach they leave
 		var line := ("+%d to hit" % int(a.toHit)) if int(a.toHit) >= 0 else ("%d to hit" % int(a.toHit))
 		if str(a.get("damage", "")).strip_edges() != "":
 			line += " · " + str(a.damage).strip_edges().to_lower()  # as the DM's rows: "+2 to hit · 1d6 bludgeoning"
@@ -133,6 +133,18 @@ func _rows(tree: SceneTree) -> Array:
 			sh.rail_attack(a, "", true)
 			return true])
 	return out
+
+# "Right before the creature leaves your reach" (both years): whether an attack of that many feet gets to where it stood then
+# (q.at; an older app doesn't say: yes). Each attack has its own: a dragon's Tail, not its Claw, 15 ft off (Duet, 2027-01-02,
+# M1). A rider goes by the steed under them, as core/opp.gd leaving measured it.
+func _gets_there(ft: int, toks: Array) -> bool:
+	var who := _tok(toks, "steed_id")
+	if who.is_empty():
+		who = _tok(toks, "mover_id")
+	var foe := _tok(toks, "foe_id")
+	if U.ag(q, "at").size() != 2 or who.is_empty() or foe.is_empty():
+		return true
+	return TargetPick.gap(foe, who.merged({"c": int(U.num(q.at[0])), "r": int(U.num(q.at[1]))}, true)) <= maxi(1, ft / maxi(1, int(net.grid_feet())))
 
 # "One melee attack": a melee weapon, one you could throw too (a handaxe's "Range (20/60)" had left it out; Duet's list,
 # 2027-01-01, M1), a fist, a beast's bite. A beast's rows don't say which are ranged: one with a range and no reach is.

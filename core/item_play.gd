@@ -1095,8 +1095,11 @@ static func opp_dis(ch: Dictionary) -> String:
 
 # Disadvantage on attacks against you (the DM's card, core/item_rules.gd against_you). type: the attacker's, for a
 # spell that says whose (Protection from Evil and Good, Dispel Evil and Good: "celestials, elementals, fey…").
-static func against(ch: Dictionary, type := "") -> Array:
+# sensed: the attacker has you in its blindsight or truesight, which Blur does nothing against (its "senses").
+static func against(ch: Dictionary, type := "", sensed := false) -> Array:
 	return records(ch).filter(func(r):
+		if sensed and entry_of(ch, r).get("senses", false) == true:
+			return false
 		var a = entry_of(ch, r).get("against", false)
 		return a.any(func(k): return type.to_lower().contains(k)) if a is Array else a == true).map(func(r): return str(r.name))
 

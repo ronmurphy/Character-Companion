@@ -392,6 +392,7 @@
 				"do": "buff",
 				"who": 0,
 				"against": true,
+				"senses": true,
 				"text": "Attacks against you have disadvantage (not from one that sees by blindsight or truesight)."
 			}
 		],

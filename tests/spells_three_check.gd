@@ -277,6 +277,7 @@ func _stops() -> void:
 				sh.dcs = []
 				sh.total = 16 if won else 15
 				picks = ["g2"]
+				net.reaction_used = false  # (one a round: each of these is in a round of its own)
 				await cast(sh, "Counterspell", 5)
 				ok("…a level 6 spell, a level 5 slot: a check with the spellcasting ability, DC 16: %d" % sh.total, sh.asked[0][1][1] == "6" and sh.dcs == [["check", "int", int(sh.s.checks.int.total), 16]] and str(net.combat_log[-1]).contains("the spell fails" if won else "goes on"), [sh.asked, sh.dcs, net.combat_log[-1]])
 		# Wind Wall: all in it.
