@@ -1935,9 +1935,7 @@ static func player(mv, tk: Dictionary, field: LineEdit, look: Control, close: Co
 				txt += " · AC %d · HP %d/%d" % [int(ms.get("ac", 0)) - _slow_ac(mv, m), int(m.get("hp", ms.get("hp", 0))), int(m.get("hp_max", ms.get("hp", 0)))]
 			var at := i
 			col.add_child(K.HB(0, [mv._chip(K.L(txt + " ›", t.fb, 13, t.accent), func():
-				mv._sel = at
-				mv._show_token_bar()
-				mv._canvas.queue_redraw()), K.expand(K.gap(0))]))
+				mv.open_card(at)), K.expand(K.gap(0))]))
 	return col
 
 # A monster down at 0 HP: nobody attacks it any more, and it attacks nobody

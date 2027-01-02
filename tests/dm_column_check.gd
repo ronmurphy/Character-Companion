@@ -503,6 +503,47 @@ func _run() -> void:
 	mv.open_card(-1)
 	await _frames(6)
 	mv.phone = false
+	mv._show_token_bar()
+	await _frames(6)
+
+	await _turn_to(net, "b1")
+	mv.open_card(-1)
+	await _frames(6)
+	# An opportunity attack while the list is up: it's rolled on the goblin's card, which must come up by itself. It was
+	# picked only, as a tap on the map does, and the DM saw nothing at all (the walkthrough, 2027-01-02).
+	ok("the list is back, no card open", tu.list_mode() and mv.card_by_button() and not mv.card_shown(), [tu.list_mode(), mv.card_shown()])
+	var goblin: Dictionary = mv._tokens()[mv._token_index("g1")]
+	load("res://ui/opp_card.gd").open(self, net, {"id": "q9", "mover": "Cuprum", "mover_id": "p1", "foe": "Goblin", "foe_id": "g1", "at": [int(goblin.c) - 1, int(goblin.r)]})
+	await _frames(6)
+	var opp = root.get_node_or_null("OppCard")
+	ok("Cuprum leaves the Goblin's reach: the DM is asked", opp != null and opp.find_child("OppAttack0", true, false) != null, opp)
+	if opp != null and opp.find_child("OppAttack0", true, false) != null:
+		_tap(opp.find_child("OppAttack0", true, false))
+		await _frames(8)
+		ok("...its attack picked: the Goblin's card comes up with the roll on it", mv.card_shown() and "Monster card" in _labels(mv._card_node) and mv._card_node.find_child("RollResult", true, false) != null,
+			[mv.card_shown(), mv._sel, mv._tokens()[mv._token_index("p1")].get("target", "")])
+	mv.open_card(-1)
+	await _frames(4)
+
+	# The same for a player's card: "Attacking: Goblin ›" opens the Goblin's.
+	net.sheets["dev-cu"] = load("res://tests/mastery_check.gd").hero()
+	mv._tokens()[mv._token_index("p1")]["target"] = "g1"
+	mv.open_card(mv._token_index("p1"))
+	await _frames(6)
+	var aimed: Control = null
+	for l in mv._card_node.find_children("*", "Label", true, false):
+		if l.text.begins_with("Attacking: Goblin"):
+			aimed = l
+	while aimed != null and not (aimed is PanelContainer):
+		aimed = aimed.get_parent()
+	ok("Cuprum's card says who they're attacking", aimed != null, _labels(mv._card_node))
+	if aimed != null:
+		_tap(aimed)
+		await _frames(6)
+		ok("...a tap opens the Goblin's card", mv.card_shown() and "Monster card" in _labels(mv._card_node), [mv.card_shown(), mv._sel])
+	mv.open_card(-1)
+	net.sheets.erase("dev-cu")
+	await _frames(4)
 
 	# Outside a fight: a card opened on a token near the left edge moves the map just enough that
 	# the card doesn't hide it (the zoom kept); one away from the column doesn't move it.

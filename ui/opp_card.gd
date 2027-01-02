@@ -183,8 +183,7 @@ func _dm_roll(a: Dictionary, tree: SceneTree) -> bool:
 	mv.aim(i, mv._token_index(str(q.get("mover_id", ""))))
 	var state: Dictionary = DmCard._state(mv, tk)
 	state.lines = DmCard._roll(Monsters.of(tk), a, mv, state, tk)  # (tk: the one attacking; the mover is its target)
-	mv._sel = i
-	mv._show_token_bar()
+	mv.open_card(i)  # asked for: with the turn order as a list, a token only picked shows no card (walkthrough, 2027-01-02)
 	return true
 
 # No map to roll it on: the DM's own screen opens theirs, another map goes back to the table's, and an upright device
