@@ -207,6 +207,17 @@ func _run() -> void:
 	var show := func(l: Array): return l.map(func(x): return "%s %d%s" % [x.name, x.ft, " away" if x.get("away", false) else ""])
 	eq("who a heal can go to: you, the players (all), the creatures in reach, nearest first", show.call(HealTo.targets(net, kh, 60)), ["You 0", "Wren 5", "Snag 70 away", "Owl 5", "Goblin 50"])
 	eq("a potion (5 ft): the Goblin isn't listed", show.call(HealTo.targets(net, kh, 5)), ["You 0", "Wren 5", "Snag 70 away", "Owl 5"])
+	# One that's dead: still there with its skull (an NPC may be brought back up), not once its token is off the map.
+	var dead: Dictionary = net.table_tokens().filter(func(x): return str(x.get("name", "")) == "Goblin")[0]
+	var dead_was := dead.duplicate()
+	dead.merge({"hp": 0, "hp_max": 7, "art": "goblin"}, true)
+	var lying: Array = show.call(HealTo.targets(net, kh, 60))
+	var offered := ["off", "gone", "bag", "open", "shared"].filter(func(b):
+		dead["body"] = b
+		return "Goblin 50" in show.call(HealTo.targets(net, kh, 60)))
+	eq("a dead one: offered while its body lies there, not once it's off the map or a loot bag", ["Goblin 50" in lying, offered], [true, []])
+	dead.clear()
+	dead.merge(dead_was)
 	eq("Bardic Inspiration: the players only", show.call(HealTo.targets(net, kh, 60, true)), ["Wren 5", "Snag 70 away"])
 	var logs: int = net.combat_log.size()
 	ui._bsel = {"n": 1, "to": "player:z"}

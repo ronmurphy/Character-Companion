@@ -9,6 +9,7 @@ const Play := preload("res://core/play.gd")
 const Rules := preload("res://core/engine.gd")
 const TargetPick := preload("res://ui/target_pick.gd")
 const U := preload("res://core/util.gd")
+const Bodies := preload("res://core/bodies.gd")
 
 # A healing spell's roll cast with a slot of slot_lv: its dice (D&D Beyond's, else its words:
 # "regains … hit points equal to 1d8"; the PDF import has no dice), more dice from a higher slot
@@ -146,6 +147,8 @@ static func targets(net, ch: Dictionary, reach := 9999, players_only := false) -
 		for tk in toks:
 			if not (tk is Dictionary) or not TargetPick._monster(tk) or str(tk.get("id", "")) == "" or (hides.is_valid() and hides.call(str(tk.id))):
 				continue  # (or one this player doesn't see: under the fog, in the dark, hidden by the DM)
+			if Bodies.cleared(tk):
+				continue  # dead and off the map, or its loot bag: a beaten cultist was offered for Healing Light (walkthrough, 2027-01-02)
 			var ft := _feet(mine, tk, feet)
 			if ft > reach:
 				continue  # out of reach: a creature isn't listed (a player is, greyed: they may come closer)

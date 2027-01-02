@@ -2513,6 +2513,8 @@ static func _send_row(mv, tk: Dictionary, state: Dictionary) -> Control:
 			if i == 0:
 				miss_line(mv, tk, state, str(send.attack), send.get("rolls", []))
 			state.erase("fx_later")
+			state.erase("shown_lines")  # its Send comes or goes under it: the card scrolls to it, as to a new roll
+			_line_called(mv, tk, send)
 			# The DM's call, on every map: the attack again, the way they called it.
 			monster_fx(mv, tk, {"name": str(send.attack), "dmg": [{"type": str(send.type).split(" and ")[0]}]}, str(send.dm_call), false, false, to_id)
 			mv._show_token_bar()))
@@ -2681,6 +2683,21 @@ static func _send_to_now(tk: Dictionary, state: Dictionary, send: Dictionary, mv
 	# Its line in the turn's attacks (count_attack), where it waits if another roll comes first.
 	if mv != null and mv.is_inside_tree() and mv.is_turn_of(tk) and mv.monster_turn.get("done") is Array and send.has("roll"):
 		send["done_at"] = (mv.monster_turn.done as Array).size() - 1
+
+# The DM's own Miss or Hit, on the roll's line in the turn's attacks too: it went on saying "MISS, 13 vs AC 17" of a hit they
+# had called and sent (walkthrough, 2027-01-02).
+static func _line_called(mv, tk: Dictionary, send: Dictionary) -> void:
+	var done: Array = mv.monster_turn.done if mv.is_turn_of(tk) and mv.monster_turn.get("done") is Array else []
+	var at := int(send.get("done_at", -1))
+	if at < 0 or at >= done.size():
+		return
+	var d: Dictionary = done[at]
+	if not d.has("rolled"):
+		d["rolled"] = [str(d.w), str(d.after)]
+	var miss: bool = str(send.dm_call) == "miss"
+	var as_rolled: bool = str(d.rolled[0]) != "" and miss == (send.get("miss", false) == true)  # ("": its AC isn't known)
+	d.w = d.rolled[0] if as_rolled else ("MISS" if miss else "HIT")
+	d.after = d.rolled[1] if as_rolled else "your call"
 
 # A new roll while the last one's hit hasn't been sent (Send's on the answer, which the new roll
 # replaces): the hit waits on its line in the turn order, with its own Send (2026-12-19: a

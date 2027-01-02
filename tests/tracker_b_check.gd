@@ -285,12 +285,20 @@ func _run() -> void:
 		and sends.all(func(x): return x.ends_with(" to Mira ›")), [snd.get("to"), sends])
 	# The DM's own call on that roll (Miss / Hit), after picking Holt: its swing goes to Mira, who it was at.
 	var res0 = tu._turn_box.find_child("RollResult", true, false)
+	var lines_said := []
 	for word in ["Miss", "Hit"]:
 		var sw := _panel_of(res0, word)
 		if sw != null:
 			_tap(sw)
 			await _frames(4)
 			res0 = tu._turn_box.find_child("RollResult", true, false)
+			var dl: Dictionary = (mv.monster_turn.done as Array)[-1]
+			lines_said.append([str(dl.w), str(dl.after) == "your call", dl.get("rolled", ["", ""]), res0 != null and res0.get_meta("new", false)])
+	# Its line in the turn's attacks goes by the DM's word, and back to the roll's own when that's what they say; and the
+	# answer counts as new, so its Send, which comes under it, is scrolled to (walkthrough, 2027-01-02).
+	ok("the DM's Miss, then Hit: the attack's line says so, the other way from the roll \"your call\"", lines_said.size() == 2
+		and lines_said[0][0] == "MISS" and lines_said[1][0] in ["HIT", "CRITICAL HIT"] and lines_said.filter(func(x): return x[1]).size() == (2 if str(lines_said[0][2][0]) == "" else 1), lines_said)
+	ok("...and each scrolls to its answer", lines_said.size() == 2 and lines_said.all(func(x): return x[3]), lines_said)
 	var fx: Array = net.combat_log.filter(func(x): return str(x.get("k", "")) == "fx")
 	ok("…the DM's Miss / Hit on Mira's roll plays at Mira, not Holt", fx.size() > 0 and str(fx[-1].get("to_id", "")) == "mi", fx.map(func(x): return x.get("to_id")))
 	# Say the roll at Mira hit, and the DM didn't Send it before rolling again.
