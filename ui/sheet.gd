@@ -2244,8 +2244,8 @@ func _pip_input(ev: InputEvent, p: Control, tr: Dictionary, r: float) -> void:
 func _attacks_card() -> Control:
 	var v := K.VB(8)
 	var as_beast: String = str(s.attacks[0].get("beast", "")) if s.attacks.size() else ""  # Wild Shape: the beast's (core/engine.gd)
-	v.add_child(K.HB(8, [K.expand(K.L("Attacks" + ((" · as a " + as_beast) if as_beast != "" else ""), t.fh, 18, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true})),
-		K.L("tap a bonus to attack", t.fb, 12, t.text2)]))
+	v.add_child(K.HB(8, [K.L("Attacks" + ((" · as a " + as_beast) if as_beast != "" else ""), t.fh, 18, t.accent, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true} if as_beast != "" else {}),  # (the line beside it gets the rest)
+		K.L("tap a name to read, a bonus to attack", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_RIGHT, {"clip": true})]))
 	var first := true
 	for a in s.attacks:
 		if not first:
@@ -2293,8 +2293,17 @@ func _attacks_card() -> Control:
 		dmg.custom_minimum_size = Vector2(74, 0) * K.S
 		K.on_tap(dmg, _roll_damage.bind(a) if not a.has("power") else rail_attack.bind(a))
 		_lockable(dmg, "turn")
+		# What it is, in a tap on its name (game night, 2027-01-01: a player "thought that tapping the spell name on the
+		# Sheet tab would show it"; the user left it to me: here, not by a jump to the Spells tab).
+		var read := _attack_read(a)
+		if read.is_valid():
+			K.on_tap(name_col, read)
+			name_col.name = "AttackName"
 		if a.kind != "spell":
 			K.on_hold(name_col, _pin_menu.bind("a:" + str(a.name), str(a.name)))
+		for c in name_col.find_children("*", "Control", true, false):
+			if c.gui_input.get_connections().size():
+				c.mouse_filter = Control.MOUSE_FILTER_STOP  # its tags (two hands ⇄, a Mastery) keep their own taps
 		v.add_child(K.HB(10, [K.expand(name_col), K.center_v(hit), dmg]))
 		var arrows := ammo_row(a)
 		if arrows != null:
@@ -2306,6 +2315,22 @@ func _attacks_card() -> Control:
 	v.add_child(_lock_why)
 	_refresh_locks()
 	return K.P(t.card, v, [14, 12, 14, 12])
+
+# What a tap on an attack's name opens: a spell's text, a weapon's own card (as in Gear); nothing for what has neither
+# (an Unarmed Strike, a beast's bite).
+func _attack_read(a: Dictionary) -> Callable:
+	if a.kind == "spell":
+		for i in s.spells.size():
+			if str(s.spells[i].name) == str(a.name):
+				return _spell_read.bind(i)
+	elif str(a.get("item", "")) != "" and U.ag(ch, "items").any(func(it): return str(it.get("id", "")) == str(a.item)):
+		return _item_pop.bind(str(a.item))
+	return Callable()
+
+# The whole text of a spell (the Spells tab's More, and its name on the Sheet tab).
+func _spell_read(i: int) -> void:
+	var sp: Dictionary = s.spells[i]
+	_text_sheet(sp.name, "%s · %s · %s\n%s\n\n%s" % [sp.castingTime, sp.computed.rangeText, sp.get("duration", ""), sp.get("components", ""), plain(sp.get("description"))])
 
 # A Versatile weapon's hands (core/engine.gd; the pick B of mockups/shots/app/versatile-options.jpg,
 # Duet's night list, 2026-12-20): "two hands ⇄" or "one hand ⇄", a tap switches it (kept for that
@@ -8358,7 +8383,7 @@ func _spell_open(i: int) -> Control:
 		K.on_tap(db, roll_later.bind(i))
 		hb.add_child(db)
 	var more := K.P({"fill": Color(0, 0, 0, 0), "radius": 10}, K.L("More", t.fb, 14, t.accent), [8, 10, 8, 10])
-	K.on_tap(more, _text_sheet.bind(sp.name, "%s · %s · %s\n%s\n\n%s" % [sp.castingTime, sp.computed.rangeText, sp.get("duration", ""), sp.get("components", ""), desc]))
+	K.on_tap(more, _spell_read.bind(i))
 	hb.add_child(more)
 	if SpellList.removable(ch, i):
 		var rm := K.P({"fill": Color(0, 0, 0, 0), "radius": 10}, K.L("Remove", t.fb, 13, t.text2), [6, 10, 6, 10])
