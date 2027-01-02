@@ -2316,8 +2316,7 @@ func _turn_strip(narrow: bool) -> Control:
 	if stop != "" or slow != "":
 		top.add_child(_tile("Reaction", _tile_words(stop if stop != "" else slow, t.text2), Color("#6cc08a"), true, why if stop != "" else func(): net.say("turn", "%s: no reactions." % slow, 3.0)))
 	else:
-		top.add_child(_tile("Reaction", _tile_words("Used" if ru else "Ready", t.text if not ru else t.text2), Color("#6cc08a"), ru, func():
-			net.use_reaction(not net.reaction_used)))
+		top.add_child(_tile("Reaction", _tile_words("Used" if ru else "Ready", t.text if not ru else t.text2), Color("#6cc08a"), ru, _react_tap))
 	var end := K.P({"fill": t.accent, "radius": 12, "top_hi": Color(1, 1, 1, 0.2)}, K.L("End turn", t.fb, 16, t.bg.fill2, HORIZONTAL_ALIGNMENT_CENTER), [8, 10, 8, 10] if narrow else [16, 10, 16, 10])
 	end.mouse_filter = Control.MOUSE_FILTER_STOP
 	end.name = "EndTurn"
@@ -3655,6 +3654,18 @@ func _bonus_opts() -> Array:
 # melee weapon" (2014), "a different Light weapon" (2024). Said, never refused (Duet, 2027-01-02, M4).
 func _same_hand(a: Dictionary, tu: Dictionary) -> bool:
 	return str(tu.get("light_with", "")) != "" and str(a.get("item", "")) == str(tu.light_with) and int(a.get("qty", 1)) < 2
+
+# A tap on the Reaction tile. "Used" gives it back, a slip. "Ready" only says how it goes: a new player tapped it first
+# thing on her turn to set one up, and it was marked used, so nothing asked her later (the user, from Friday's game,
+# 2027-01-02). "I used it" marks one the app didn't see (ui/table_banner.gd).
+func _react_tap() -> void:
+	if net.reaction_used:
+		net.use_reaction(false)
+		return
+	var said := "Nothing to react to yet, so there's nothing to set up. When something happens you can react to, like an attack that hits you, the app asks you by itself."
+	if net.readied():
+		said = "You have something readied: it takes your reaction. When what you wait for happens, tap the attack or the spell."
+	net.say("react", said, 10.0)
 
 # 2024's Nick (core/mastery.gd): "When you make the extra attack of the Light property, you can make it as
 # part of the Attack action instead of as a Bonus Action. You can make this extra attack only once per

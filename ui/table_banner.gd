@@ -100,6 +100,14 @@ func _build(a: Dictionary) -> void:
 				net.rage_undo())
 		u.name = "RageUndo"
 		row.add_child(K.center_v(u))
+	elif kind == "react":
+		# The Reaction tile, tapped with nothing to react to (ui/turn_ui.gd _react_tap): one the app didn't see.
+		var u := _button("I used it", t, func():
+			if net != null:
+				net.use_reaction(true)
+				net.dismiss())
+		u.name = "ReactUsed"
+		row.add_child(K.center_v(u))
 	elif kind == "time_up":
 		var u := _button("Keep it", t, func():
 			if net != null:
