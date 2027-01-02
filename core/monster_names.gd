@@ -38,6 +38,29 @@ const NAMES := [
 	"Wendell", "Wren", "Wardle", "Wynn",
 	"Yanna", "Yeb",
 	"Zebb", "Zinnia", "Zuri",
+	# Real ones from the 1000s (Faith and Ann's idea, 2027-01-01: the list "already almost reads like that … so it
+	# would be funny to see names form that time period in there also"). Most are in Domesday Book, 1086 (its modern
+	# spellings; the women's names are few there, so some are of ladies of the same century). Left out: names a book
+	# has made its own (Uhtred, Godric), and long ones a token has no room for.
+	"Aelfric", "Algar", "Alnoth", "Alstan", "Alwin", "Aelfgifu",
+	"Berner", "Blohin", "Bretel", "Burgred",
+	"Cola", "Cynesi",
+	"Doda",
+	"Edeva", "Edith", "Edmer", "Ednoth", "Edwy", "Emma", "Erneis", "Estrid",
+	"Frawin", "Fulchard",
+	"Godgifu", "Godwin", "Grim", "Gunnar", "Gunnhild", "Gunnora", "Gytha",
+	"Hamelin", "Hawise", "Humphrey",
+	"Iolf", "Iovin",
+	"Judhail", "Judith",
+	"Kenred", "Ketel",
+	"Leofgeat", "Leofgifu", "Leofnoth", "Leofric",
+	"Matilda", "Merken",
+	"Nigel",
+	"Ordwulf", "Osbern", "Oswulf",
+	"Rabel", "Ralph", "Roland",
+	"Saewulf", "Sibert", "Sihtric", "Siward",
+	"Thurstan", "Tola",
+	"Wace", "Waddell", "Wallo", "Wulfnoth", "Wulfric", "Wulfsi",
 ]
 
 static var _given := RegEx.create_from_string("^(.*\\S)\\s+\\(([^()]+)\\)$")

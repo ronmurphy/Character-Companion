@@ -930,7 +930,9 @@ func _initialize() -> void:
 	var nl := {}
 	for x in MonsterNames.NAMES:
 		nl[str(x).to_lower()] = true
-	eq("names: 100 of our own, none twice", [MonsterNames.NAMES.size(), nl.size()], [100, 100])
+	eq("names: 100 of our own and 64 from the 1000s, none twice", [MonsterNames.NAMES.size(), nl.size()], [164, 164])
+	eq("names: none longer than Bearugard (a token's label has room for it)", MonsterNames.NAMES.filter(func(x): return str(x).length() > 9), [])
+	eq("names: the 1000s' are in (Faith and Ann's idea, 2027-01-01)", ["Leofric", "Gunnhild", "Wulfnoth"].all(func(x): return x in MonsterNames.NAMES), true)
 	eq("names: short and kind", [MonsterNames.short("Kenny (Bandit)"), MonsterNames.short("Goblin 2"), MonsterNames.kind_of({"name": "Kenny (Bandit)"}),
 		MonsterNames.kind_of({"name": "Goblin 3", "art": "goblin"}), MonsterNames.kind_of({"name": "Token 1"})], ["Kenny", "Goblin 2", "Bandit", "Goblin", ""])
 	var nrng := RandomNumberGenerator.new()

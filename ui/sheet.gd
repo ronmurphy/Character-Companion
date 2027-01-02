@@ -7597,6 +7597,7 @@ func _menu() -> void:
 	pp.name = "PortraitRow"
 	K.on_tap(pp, func(): holder.queue_free(); _portrait_menu())
 	v.add_child(pp)
+	v.add_child(_own_dice_row(holder))
 	v.add_child(_rules_row(holder))
 	if Refresh.can_refresh(ch):
 		var checked := str(U.dg(ch, "meta").get("checkedAt", U.dg(ch, "meta").get("importedAt", "")))
@@ -7740,6 +7741,34 @@ func _set_dice(id: String, holder: Control) -> void:
 	if DiceHand.on():  # a throw to see them, of nothing
 		load("res://ui/dice_tray.gd").throw(get_tree(), {"dice": DiceHand.some_of(id),
 			"look": DiceLooks.id_for(ch, str(t.id)), "at": get_global_rect().get_center() - Vector2(0, size.y * 0.3), "hold": 0.9, "skip": true})
+
+# Who rolls, the app or the player with real dice: the gear's Dice (ui/roster.gd dice_flip), here too (the user,
+# 2027-01-01: "going out form the char profile to get to it is annoying … the dice > app rolls / i roll button, let's
+# copy that over to the player's token's pencil / customize menu"). One setting, for this device.
+func _own_dice_row(holder: Control) -> Control:
+	var real := RollPad.real_dice()
+	var seg := K.HB(0)
+	for x in [["The app rolls", false, "DiceApp"], ["I roll my own", true, "DiceOwn"]]:
+		var on: bool = x[1] == real
+		var c := K.P({"fill": t.accent if on else Color(0, 0, 0, 0), "radius": 9}, K.L(x[0], t.fb, 15, t.bg.fill2 if on else t.text, HORIZONTAL_ALIGNMENT_CENTER), [7, 5, 7, 5])
+		c.name = x[2]
+		c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if not on:
+			K.on_tap(c, _set_own_dice.bind(x[1], holder))
+		seg.add_child(c)
+	var words := K.VB(0, [K.L("Who rolls the dice", t.fb, 17, t.text), K.L("A number pad asks what your dice showed, for every roll." if real else "Roll your own, and a number pad asks what they showed.", t.fb, 12, t.text2, HORIZONTAL_ALIGNMENT_LEFT, {"wrap": true})])
+	words.name = "OwnDiceWords"
+	var box := K.VB(6, [K.HB(12, [K.center(K.icon("d20", t.accent, 22)), K.expand(words)]), K.P(t.chip, seg, [2, 2, 2, 2])])
+	seg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var row := K.P({"fill": Color(t.accent, 0.06), "radius": 10, "border": Color(t.accent, 0.35), "bw": 1.0}, box, [10, 8, 10, 8])
+	row.name = "OwnDiceRow"
+	return row
+
+func _set_own_dice(on: bool, holder: Control) -> void:
+	RollPad.set_real_dice(on)
+	get_tree().call_group("cc_turn_ui", "mark_dirty")  # its buttons say who rolls (a death save's)
+	holder.queue_free()
+	_menu.call_deferred()
 
 # Text size: Normal · Large · Larger · Largest, for this device (not the character).
 func _text_size_row(holder: Control) -> Control:
