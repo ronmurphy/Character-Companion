@@ -523,6 +523,8 @@ func _foot_said() -> void:
 	var now := covered_top(Rect2(Vector2.ZERO, get_viewport_rect().size)) if is_inside_tree() else INF
 	if now != _foot_was:
 		_foot_was = now
+		if is_inside_tree():
+			get_tree().call_group("cc_sheets", "relift")  # a card open on the sheet: clear of the bar that came
 		if _map != null and is_instance_valid(_map) and _map.has_signal("strip_moved"):
 			_map.strip_moved.emit()
 
@@ -2142,23 +2144,38 @@ var _line_key := ""
 func _line_wanted() -> bool:
 	if not active or net == null or t.is_empty() or ch.is_empty() or not net.my_walk() or K.keyboard(self) > 0.0:
 		return false
+	# Not over a card that's open: its buttons were under the line (the review, 2027-01-02). One opened later goes above it.
+	if not is_instance_valid(_line) and (get_tree().get_nodes_in_group("cc_popup") + get_tree().get_nodes_in_group("cc_back")).any(
+			func(n): return not n.is_queued_for_deletion() and (not n is CanvasItem or n.is_visible_in_tree())):
+		return false
 	for m in get_tree().get_nodes_in_group("cc_maps") + get_tree().get_nodes_in_group("cc_table_map"):
 		if m.is_visible_in_tree() and not m.is_queued_for_deletion():
 			return false  # the map's own bar is gold
 	var sh = _sheet()
 	return sh != null and sh.is_visible_in_tree()
 
+# "25 of 30 ft left", worked out again when you've moved, else once a second (it reads the whole character: each
+# frame would slow a phone, the review, 2027-01-02).
+var _line_feet := ["", "", 0]  # [its words, for which move and feet, when]
+
+func _feet_now() -> String:
+	var sig := "%s|%s" % [net.pace, net.free_turn]
+	if sig != _line_feet[1] or Time.get_ticks_msec() - int(_line_feet[2]) > 1000:
+		_line_feet = [WalkBar.feet_line(net), sig, Time.get_ticks_msec()]
+		_line_feet[1] = "%s|%s" % [net.pace, net.free_turn]  # (reading it can begin the move)
+	return _line_feet[0]
+
 func _move_line() -> void:
 	var key := ""
 	if _line_wanted():
-		key = "%s|%s" % [str(t.get("id", "")), WalkBar.feet_line(net)]
+		key = "%s|%s" % [str(t.get("id", "")), _feet_now()]
 	if key != _line_key:
 		_line_key = key
 		if is_instance_valid(_line):
 			_line.queue_free()
 		_line = null
 		if key != "":
-			var feet := WalkBar.feet_line(net)
+			var feet := _feet_now()
 			var ink: Color = WalkBar.gold(t).text
 			var b := K.P({"fill": ink, "radius": 10}, K.L("Open the map", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [14, 7, 14, 7])
 			b.mouse_filter = Control.MOUSE_FILTER_IGNORE  # the whole line takes the tap
@@ -2225,8 +2242,9 @@ func _turn_strip(narrow: bool) -> Control:
 			col.add_child(rf)
 		col.custom_minimum_size.x = minf(_area.size.x - 32 * K.S, 420 * K.S)
 		return _panel(col, [10, 6, 10, 6])
-	var title := K.L("%s's turn  %s" % [str(net.my_entry().get("name", "Your")), "▾ fold" if not _on_map else ""], t.fb, 12, t.accent)
-	if not _on_map:
+	var folds: bool = not _on_map and not net.turn_lost()  # (Surprised: nothing to fold)
+	var title := K.L("%s's turn  %s" % [str(net.my_entry().get("name", "Your")), "▾ fold" if folds else ""], t.fb, 12, t.accent)
+	if folds:
 		title.mouse_filter = Control.MOUSE_FILTER_STOP
 		K.on_tap(title, func():
 			_folded = true

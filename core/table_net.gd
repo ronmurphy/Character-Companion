@@ -7241,6 +7241,20 @@ func _walk_call() -> void:
 			return
 	say("walk", "Your move. Tap Done on the map when you're there.", 5.0)
 
+# The move can come without the DM's Turns changing: whoever had it left the table. And it can come back as it was: a
+# fight that cut it short is over. So it's looked at here, and one that's gone is forgotten, to be called again (the
+# review, 2027-01-02: nobody was called after either). Not while this device is off the table: that isn't a change.
+func _walk_watch() -> void:
+	_walk_forget()
+	if my_walk() and waits_key() != _walk_told:
+		_walk_here()
+
+func _walk_forget() -> void:
+	if _walk_told != "" and not my_walk() and (role == "host" or (_retry.is_empty() and status.begins_with("At "))):
+		_walk_told = ""
+		if _reminded.begins_with("walk|"):
+			_reminded = ""
+
 # Nobody waits for this move: one player in the order, and no fight's next round after it.
 func _walk_alone() -> bool:
 	return walk_order().size() < 2 and not walk_by_rounds()
@@ -7257,6 +7271,7 @@ func waits_key() -> String:
 func _walk_here() -> void:
 	var fresh := pace_counts() and str(free_turn.get("key", "")) != pace_key() and not free_turn.is_empty()
 	my_free_move()  # a new move: it starts from where the token stands now (Reset's square)
+	_walk_forget()
 	if my_walk():
 		_walk_call()
 	elif fresh and not walk_on():
@@ -9860,6 +9875,7 @@ func _input(ev: InputEvent) -> void:
 		_input_ms = Time.get_ticks_msec()
 
 func _remind_tick(now: int) -> void:
+	_walk_watch()
 	_back_tick(now)
 	var key := waits_key()
 	if key == "" or frozen or _back_ms > 0:

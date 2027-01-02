@@ -7077,6 +7077,11 @@ func pop_layer() -> Control:
 			return m.pops()
 	return overlay
 
+# The turn's bar came, grew or went with a card open here: the card keeps clear of it (ui/turn_ui.gd _foot_said).
+func relift() -> void:
+	if is_instance_valid(_lift) and _lift.has_meta("relift"):
+		(_lift.get_meta("relift") as Callable).call()
+
 func _sheet(content: Control) -> Control:
 	var dim := ColorRect.new()
 	dim.color = Color(0.02, 0.03, 0.05, 0.55)
@@ -7108,8 +7113,8 @@ func _sheet(content: Control) -> Control:
 			var top := INF
 			for tu in get_tree().get_nodes_in_group("cc_turn_ui"):
 				top = minf(top, tu.covered_top(area))
-			if top < INF and top < area.end.y:
-				holder.set_meta("over_strip", area.end.y - top)  # _process keeps it (with the keyboard's lift)
+			holder.set_meta("over_strip", maxf(0.0, area.end.y - top) if top < INF else 0.0)  # _process keeps it (with the keyboard's lift)
+	holder.set_meta("relift", over_strip)
 	over_strip.call_deferred()
 	# A sheet over another (the journal menu over Ask) gives the lift back when it closes, so the
 	# one under it still rises over the keyboard and folds to one line after a Yes.

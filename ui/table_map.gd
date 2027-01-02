@@ -466,6 +466,8 @@ func _start(net, zoom: bool) -> void:
 	var me := my_token(net)
 	if me.is_empty():
 		return
+	if not _moving:
+		_up_for = _now_for(net)
 	_moving = true
 	_reach = {}
 	_free = true
@@ -580,8 +582,17 @@ func _stop() -> void:
 		_pic.banner = ""
 		_pic.queue_redraw()
 
+# Whose turn or move it was when the token was picked up: put down when that passes, or your next turn began with the
+# bar still folded (the review, 2027-01-02). Not with a teleport or a readied move waiting for its square.
+var _up_for := ""
+
+static func _now_for(net) -> String:
+	return "%s/%s" % [net._turn_key(), net.waits_key()]
+
 func _on_turn() -> void:
 	var net = TableNet.running(get_tree())
+	if _moving and net != null and _up_for != _now_for(net) and net.jump_now().is_empty():
+		_stop()
 	if _moving and net != null and is_instance_valid(_pic):
 		_start(net, false)
 	elif is_instance_valid(_pic):

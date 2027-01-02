@@ -60,6 +60,16 @@ func walk_to(dev: String, n: int) -> void:
 	net.walk = {"on": true, "cur": dev, "n": n}
 	net._walk_here()
 
+# An upright phone's screen, 360 by 760.
+func screen() -> Control:
+	var vp := SubViewport.new()
+	vp.size = Vector2i(720, 1520)
+	root.add_child(vp)
+	var c := Control.new()
+	vp.add_child(c)
+	c.size = Vector2(720, 1520)
+	return c
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -158,7 +168,34 @@ func _calls() -> void:
 	ok("…their moves now: your move, the fight is waiting for it", called().has("Your move"), net.alert)
 	net._remind_tick(net._turn_ms + 31000)
 	ok("…and the reminder too", called().has("The table is waiting for Holt"))
+	# That fight ends: the move is the same one again, and it's said again (the review, 2027-01-02).
+	net.walk = {"on": true, "cur": "dev-holt", "n": 9, "stay": true}
+	net._walk_here()
+	ok("the fight's round: nobody's move", called().is_empty() and not net.my_walk())
 	net.fight = {}
+	net.walk = {"on": true, "cur": "dev-holt", "n": 9}
+	net._walk_here()
+	ok("the fight over, your move as before it: called again", called().has("Your move"), net.alert)
+	net._remind_tick(net._turn_ms + 31000)
+	ok("…with its reminder", called().has("The table is waiting for Holt"))
+	# The one moving leaves the table: the next one's called, though Turns itself says nothing new.
+	net.walk = {"on": true, "cur": "dev-eri", "n": 10, "seen": ["dev-holt", "dev-eri", "dev-mira"]}
+	net._guest_players = all + [{"name": "Mira", "id": "dev-mira"}]
+	net._walk_here()
+	called()
+	net._guest_players = net._guest_players.filter(func(p): return p.id != "dev-eri")
+	net.walk.seen = ["dev-mira", "dev-eri", "dev-holt"]
+	net._remind_tick(net._turn_ms + 10)
+	ok("the one moving leaves the table: the next one's called at once", net.my_walk() and called().has("Your move"), net.walk_mover())
+	# Off the table for a moment (the Wi-Fi): not a change, so not called again for it.
+	net._retry = {"at": 0}
+	net._guest_players = []
+	net._remind_tick(net._turn_ms + 20)
+	net._guest_players = all
+	net._retry = {}
+	net.walk = {"on": true, "cur": "dev-holt", "n": 10}
+	net._remind_tick(net._turn_ms + 30)
+	ok("the Wi-Fi drops and comes back on the same move: not called twice", net.my_walk() and called().is_empty())
 	net.walk = {}
 
 # ---------- back from another app ----------
@@ -230,11 +267,8 @@ func _gold() -> void:
 	r.free()
 	# The sheet, upright.
 	var sh = load("res://ui/sheet.gd").new().setup(ch)
-	root.size = Vector2i(720, 1520)
 	K.S = 2.0
-	var holder := Control.new()
-	root.add_child(holder)
-	holder.size = Vector2(720, 1520)
+	var holder := screen()
 	holder.add_child(sh)
 	sh.size = holder.size
 	await frames(4)
@@ -275,19 +309,42 @@ func _gold() -> void:
 		tm.close()
 	await frames(4)
 	ok("back on the sheet: the line again", is_instance_valid(ui._line))
+	# Its feet, with Speed on: not worked out each frame.
+	net.pace = {"on": true, "n": 1, "done": []}
+	await frames(4)
+	ok("Speed on: the feet left on it", is_instance_valid(ui._line) and texts(ui._line).has("Your move · 30 of 30 ft left"), texts(ui._line))
+	var at: int = ui._line_feet[2]
+	await frames(5)
+	ok("…not read again each frame", ui._line_feet[2] == at or Time.get_ticks_msec() - at > 1000)
+	net.free_turn["moved"] = 10
+	await frames(3)
+	ok("…moved 10 ft: at once", texts(ui._line).has("Your move · 20 of 30 ft left"), texts(ui._line))
+	net.pace = {}
 	net.walk.cur = "dev-eri"
 	await frames(3)
 	ok("the move passes: it goes", not is_instance_valid(ui._line))
+	# A card open on the sheet as the move comes: its buttons stay free.
+	var card: Control = sh._sheet(K.L("Cast it?", t.fb, 16, t.text))
+	await frames(4)
+	net.walk.cur = "dev-holt"
+	await frames(4)
+	ok("a card open: the line waits for it to close", not is_instance_valid(ui._line))
+	card.queue_free()
+	await frames(4)
+	ok("…closed: there it is", is_instance_valid(ui._line))
+	card = sh._sheet(K.L("Cast it?", t.fb, 16, t.text))
+	await frames(6)
+	ok("a card opened after it: above the line", is_instance_valid(ui._line) and sh._lift.get_child(0).get_global_rect().end.y <= ui._line.get_global_rect().position.y, [sh._lift.get_child(0).get_global_rect(), ui._line])
+	card.queue_free()
+	await frames(2)
 	net.walk = {}
-	holder.queue_free()
+	holder.get_parent().queue_free()
 	await frames(2)
 
 # ---------- your turn's bar, upright ----------
 
 func _bar() -> void:
-	var holder := Control.new()
-	root.add_child(holder)
-	holder.size = Vector2(720, 1520)
+	var holder := screen()
 	var sh = load("res://ui/sheet.gd").new().setup(ch)
 	holder.add_child(sh)
 	sh.size = holder.size
@@ -357,6 +414,20 @@ func _bar() -> void:
 	net.fight_changed.emit()
 	await frames(4)
 	ok("your next turn: open again", open.call())
+	# End turn with the token still up, or the token tapped out of turn: the next one opens all the same.
+	tm._on_tap(Vector2i(9, 10), {"id": "p1"})
+	await frames(3)
+	net.fight.cur = "g1"
+	net.fight_changed.emit()
+	await frames(3)
+	ok("End turn with your token picked up: it's put down", not tm._moving)
+	tm._on_tap(Vector2i(9, 10), {"id": "p1"})
+	await frames(3)
+	net.fight.round = 3
+	net.fight.cur = "p1"
+	net.fight_changed.emit()
+	await frames(4)
+	ok("tapped on somebody else's turn, then yours begins: open", open.call() and not tm._moving, texts(ui._strip))
 	# A view moved by hand keeps its middle as the bar comes and goes; the map closed with the token up lets go.
 	tm._pic._zoom(2.0, tm._pic.size / 2.0)
 	var mid: Vector2 = (tm._pic.size / 2.0 - tm._pic._off) / tm._pic._scale
@@ -371,6 +442,26 @@ func _bar() -> void:
 	tm.close()
 	await frames(4)
 	ok("the map closed with the token picked up: the bar is open on the sheet", open.call())
-	holder.queue_free()
+	# A card open on the sheet as your turn begins: it moves up, clear of the bar, and down again after.
+	net.fight.cur = "g1"
+	net.fight_changed.emit()
+	await frames(4)
+	sh._sheet(K.L("Cast it?", Themes.get_theme("obsidian").fb, 16, Color.WHITE))
+	await frames(5)
+	net.fight.round = 4
+	net.fight.cur = "p1"
+	net.fight_changed.emit()
+	await frames(6)
+	var box := func() -> Rect2: return sh._lift.get_child(0).get_global_rect()
+	ok("a card open as your turn begins: above the bar and the order", box.call().end.y <= ui._tracker.get_global_rect().position.y, [box.call(), ui._tracker.get_global_rect()])
+	# Surprised: nothing to fold.
+	Fight.entry(net.fight, "p1")["surp"] = "2014"
+	net.fight_changed.emit()
+	await frames(4)
+	if net.turn_lost():
+		ok("surprised: no word of folding", not texts(ui._strip).any(func(x): return x.contains("fold")), texts(ui._strip))
+	else:
+		print("(not surprised that way: ", net.my_entry(), ")")
+	holder.get_parent().queue_free()
 	net.fight = {}
 	await frames(2)
