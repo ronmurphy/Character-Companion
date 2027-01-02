@@ -7215,12 +7215,50 @@ func _walk_apply(from: String, op: String, dev: String) -> void:
 		_send_players()
 		_walk_here()
 
-# Turns changed here: the locks and the map's bar redraw; your move: the banner says so.
+# This device's player has the move, with the DM's Turns (outside a fight, or between its rounds).
+func my_walk() -> bool:
+	return walk_on() and not is_dm() and walk_mover() == my_id()
+
+# Your move: once each time it comes to you, big words across the screen, a soft sound and the buzz (the
+# user, 2027-01-01: "we need a big banner when people run the app"; their pick D, 2027-01-02, mockups/shots/app/
+# your-turn-options.jpg); then the move bar stays gold (ui/walk_bar.gd). Alone in the order, or with the
+# words switched off in Settings: the small line, as before.
+var _walk_told := ""
+
+func _walk_call() -> void:
+	var key := waits_key()
+	if key == _walk_told or key == "":
+		return
+	_walk_told = key
+	_turn_ms = Time.get_ticks_msec()
+	_called_ms = _turn_ms
+	if not _walk_alone():
+		_buzz("turn")
+		_sound("move")
+		if _on_screen({"name": char_name(ch), "dev": my_id()}, "%s, when you're ready" % char_name(ch), "Your move"):
+			if str(alert.get("kind", "")) == "walk":
+				dismiss()
+			return
+	say("walk", "Your move. Tap Done on the map when you're there.", 5.0)
+
+# Nobody waits for this move: one player in the order, and no fight's next round after it.
+func _walk_alone() -> bool:
+	return walk_order().size() < 2 and not walk_by_rounds()
+
+# What the table waits for on this device: its turn in a fight, its move outside one, or "" for neither.
+func waits_key() -> String:
+	if role == "" or is_dm():
+		return ""
+	if in_fight() and int(fight.get("round", 0)) > 0 and is_my_turn():
+		return _turn_key()
+	return "walk|%d" % int(walk.get("n", 0)) if my_walk() else ""
+
+# Turns changed here: the locks and the map's bar redraw; your move: the big words say so.
 func _walk_here() -> void:
 	var fresh := pace_counts() and str(free_turn.get("key", "")) != pace_key() and not free_turn.is_empty()
 	my_free_move()  # a new move: it starts from where the token stands now (Reset's square)
-	if walk_on() and walk_mover() == my_id() and not is_dm():
-		say("walk", "Your move. Tap Done on the map when you're there.", 5.0)
+	if my_walk():
+		_walk_call()
 	elif fresh and not walk_on():
 		say("pace", "Everyone's moved: your whole speed again.", 4.0)
 	elif str(alert.get("kind", "")) == "walk":
@@ -9543,9 +9581,10 @@ func _buzz_turn() -> void:
 			_saved()
 			if is_inside_tree():
 				_tell_sheets(0)
+		_called_ms = _turn_ms
 		_buzz("turn")
 		_sound("turn")
-		_on_screen(me, char_name(ch))
+		_on_screen(me, "%s, round %d" % [char_name(ch), int(fight.get("round", 1))])
 		_turn_saves_go()
 		return
 	var after: Dictionary = fight.duplicate(true)
@@ -9821,16 +9860,46 @@ func _input(ev: InputEvent) -> void:
 		_input_ms = Time.get_ticks_msec()
 
 func _remind_tick(now: int) -> void:
-	if not in_fight() or is_dm() or int(fight.get("round", 0)) <= 0 or not is_my_turn() or frozen:
+	_back_tick(now)
+	var key := waits_key()
+	if key == "" or frozen or _back_ms > 0:
 		return
-	var key := _turn_key()
 	if _reminded == key or now - maxi(_input_ms, _turn_ms) < IDLE_REMIND_MS:
 		return
+	if my_walk() and _walk_alone():
+		return  # nobody's waiting
 	_reminded = key
-	say("turn", "Your turn! The table is waiting for %s." % char_name(ch), 10.0)
+	_call_again("The table is waiting for %s" % char_name(ch), true)
+
+# Your turn, or your move, said once more. nudge: the line at the top too.
+func _call_again(line: String, nudge := false) -> void:
+	var walks := my_walk()
+	_turn_ms = Time.get_ticks_msec()
+	_called_ms = _turn_ms
+	if nudge:
+		say("walk" if walks else "turn", ("Your move! " if walks else "Your turn! ") + line + ".", 10.0)
 	_buzz("turn")
-	_sound("turn")
-	_on_screen(my_entry(), "The table is waiting for %s" % char_name(ch))
+	_sound("move" if walks else "turn")
+	_on_screen({"name": char_name(ch), "dev": my_id()} if walks else my_entry(), line, "Your move" if walks else "Your turn")
+
+# Back from another app, and it's still your turn or your move: said again, in case it came and went behind the
+# other app. Once the table has answered (a phone that slept joins again first), and not when it came just now.
+const AWAY_CALL_MS := 3000
+var _back_ms := 0  # since when it's back at the table after waking, until it's been looked at
+var _woke_ms := 0
+var _called_ms := -1  # when the last call was made
+
+func _back_tick(now: int) -> void:
+	if _back_ms <= 0 or frozen:
+		return
+	if role == "guest" and (_tcp == null or not _retry.is_empty() or not status.begins_with("At ")):
+		_back_ms = now  # still on its way back in
+		return
+	if now - _back_ms < 1200:
+		return  # what the table says first may be that it's someone else's turn now
+	_back_ms = 0
+	if waits_key() != "" and _called_ms < _woke_ms and not (my_walk() and _walk_alone()):
+		_call_again("%s: the table is waiting" % char_name(ch))
 
 func _dm_turn_told() -> void:
 	if not is_dm() or not in_fight() or int(fight.get("round", 0)) <= 0:
@@ -9977,16 +10046,19 @@ func _sound(kind: String) -> void:
 		load("res://core/sfx.gd").play(get_tree(), kind)
 
 # Your turn, for a muted device: the edges glow and big words cross the screen (ui/turn_call.gd), while it's still that turn.
-func _on_screen(e: Dictionary, line: String) -> void:
+# says: the big words ("Your move" outside a fight). Whether they show (they can be switched off).
+func _on_screen(e: Dictionary, line: String, says := "Your turn") -> bool:
 	if as_dev != "" or not is_inside_tree():
-		return
-	var key := _turn_key()
+		return false
+	var key := waits_key()
+	var dm_key := _turn_key()
+	var still := func(): return waits_key() == key if key != "" else (in_fight() and _turn_key() == dm_key)
 	var tex: Texture2D = null
 	if str(e.get("art", "")) != "":
 		tex = load("res://ui/map_view.gd").monster_pic(str(e.art))
 	elif str(e.get("dev", "")) != "":
 		tex = Portraits.texture(str(ch.get("id", "")))
-	load("res://ui/turn_call.gd").call_out(get_tree(), _my_theme(), str(e.get("name", "?")), line, tex, func(): return in_fight() and _turn_key() == key)
+	return load("res://ui/turn_call.gd").call_out(get_tree(), _my_theme(), str(e.get("name", "?")), line, tex, still, says) != null
 
 # This device's id on a table (random, kept), and a name people recognise.
 static func device_id() -> String:
@@ -13095,6 +13167,9 @@ func _notification(what: int) -> void:
 		var long := _paused_at > 0 and (now - _paused_at > 5000 or gone > 5.0)
 		if gone > AWAY_COVER_S:
 			_map_out()
+		if _paused_at > 0 and (now - _paused_at > AWAY_CALL_MS or gone * 1000.0 > AWAY_CALL_MS):
+			_back_ms = now  # your turn, or your move: said again (_back_tick)
+			_woke_ms = now
 		_paused_at = 0
 		_paused_wall = 0.0
 		_wall_at = Time.get_unix_time_from_system()

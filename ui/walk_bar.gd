@@ -99,6 +99,35 @@ static func _reset_chip(net, t: Dictionary, put_back: Callable) -> Control:
 			put_back.call(int(sq[0]), int(sq[1])))
 	return rs
 
+# Your move with the DM's Turns: the whole box is gold until Done (the user's pick D, 2027-01-02,
+# mockups/shots/app/your-turn-options.jpg), its words and buttons dark. gold(t): a theme for what's in it.
+static func mine(net) -> bool:
+	return net.my_walk()
+
+static func gold(t: Dictionary) -> Dictionary:
+	var g := t.duplicate()
+	# The theme's own dark (or, on a light theme, pale) colour, unless white or black reads better on its gold.
+	var ink: Color = t.bg.fill2
+	for c in [Color.WHITE, Color("#140f08")]:
+		if reads(ink, t.accent) < 4.5 and reads(c, t.accent) > reads(ink, t.accent):
+			ink = c
+	g["text"] = ink
+	g["text2"] = Color(ink, 0.82) if reads(Color(t.accent).blend(Color(ink, 0.82)), t.accent) >= 4.5 else ink
+	g["accent"] = ink
+	g["bg"] = (t.bg as Dictionary).merged({"fill2": t.accent}, true)
+	return g
+
+# How well one colour reads on the other (WCAG's contrast: 4.5 for small print).
+static func reads(a: Color, b: Color) -> float:
+	var x := a.srgb_to_linear().get_luminance() + 0.05
+	var y := b.srgb_to_linear().get_luminance() + 0.05
+	return maxf(x, y) / minf(x, y)
+
+static func box_style(net, t: Dictionary, radius: int) -> Dictionary:
+	if mine(net):
+		return {"fill": t.accent, "radius": radius, "border": Color(t.accent).lightened(0.35), "bw": 1.5}
+	return {"fill": Color(t.sheet.fill, 0.96), "radius": radius, "border": t.accent, "bw": 1.5}
+
 # Away (their phone asleep, another app): a small z after the name, as their token has on the map.
 static func _name(net, d: String) -> String:
 	return net.walk_name(d) + (" z" if net.walk_away(d) else "")
@@ -111,6 +140,8 @@ const AWAY_DM := "They're away for a moment. The move waits for them; Next passe
 
 # The line itself: the names (the one moving in gold), "Your move" or whose, Done or Next.
 static func row(net, t: Dictionary, narrow := false, put_back := Callable()) -> Control:
+	if mine(net):
+		t = gold(t)
 	if not net.walk_on():
 		return _pace_row(net, t, narrow, put_back)
 	if net.walk_by_rounds():
@@ -323,7 +354,7 @@ func _build() -> void:
 	var m = mv
 	if is_instance_valid(_next):
 		_next.queue_free()
-	_next = K.P({"fill": Color(t.sheet.fill, 0.96), "radius": 14, "border": t.accent, "bw": 1.5, "shadow": true}, row(net, t, narrow, func(c: int, r: int): m.turn_reset_token(c, r)), [12, 6, 12, 6])
+	_next = K.P(box_style(net, t, 14).merged({"shadow": true}), row(net, t, narrow, func(c: int, r: int): m.turn_reset_token(c, r)), [12, 6, 12, 6])
 	_next.name = "WalkPanel"
 	_next.mouse_filter = Control.MOUSE_FILTER_STOP
 	_next.modulate.a = 0.0

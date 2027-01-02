@@ -46,6 +46,8 @@ var picked: Dictionary = {}  # token id → true: drawn in gold (the list's tick
 var _scale := 1.0
 var _off := Vector2.ZERO
 var _fit_for := Vector2.ZERO
+var _shown := []  # the squares show_squares brought into view, [a, b], until the view is moved by hand
+var _own_view := false  # zoomed or dragged by hand since it was last fitted
 var _touch := {}  # finger → where
 var _pinch := 0.0
 var _drag_from = null
@@ -181,7 +183,14 @@ func _ready() -> void:
 	SpellFx.warm_up.call_deferred(self)  # the spell effects ready before the first one plays
 	resized.connect(func():
 		if size != _fit_for:
-			_fit()
+			var was := _fit_for
+			if _shown.size() and lit.size():  # your turn's bar stepped aside for the lit squares: they fill the new room
+				show_squares(_shown[0], _shown[1])
+			elif _own_view and was.x == size.x:  # looked at by hand: what's in the middle stays there
+				_off += (size - was) / 2.0
+			else:
+				_fit()
+			_fit_for = size
 		queue_redraw())
 	# Areas cast at the table flash on the picture too (the user, 2026-12-09: the pegboard showed none).
 	var net = get_tree().root.get_node_or_null("TableNet")
@@ -476,6 +485,8 @@ func _at(tk: Dictionary) -> Vector2:  # the token's middle on the picture, px
 # Opens on the tokens: all of them in view with a little room around, not the whole map.
 func _fit() -> void:
 	_fit_for = size
+	_shown = []
+	_own_view = false
 	if size.x <= 0 or tex == null:
 		return
 	var box := Rect2()
@@ -853,6 +864,8 @@ func token_at(p: Vector2) -> Dictionary:
 func show_squares(a: Vector2i, b: Vector2i) -> void:
 	if size.x <= 0 or tex == null:
 		return
+	_shown = [a, b]
+	_own_view = false
 	var box := Rect2(g0 + Vector2(a) * sq, Vector2(b - a + Vector2i.ONE) * sq).grow_individual(sq.x, sq.y * 1.6, sq.x, sq.y)
 	_scale = clampf(minf(size.x / box.size.x, size.y / box.size.y), 0.05, 6.0)
 	_off = size / 2.0 - box.get_center() * _scale
@@ -872,6 +885,8 @@ func _zoom(by: float, about: Vector2) -> void:
 	var fit := minf(size.x / maxf(1.0, tex.get_size().x), size.y / maxf(1.0, tex.get_size().y))
 	var ns := clampf(_scale * by, fit * 0.8, 6.0)
 	_off = about - (about - _off) * (ns / _scale)
+	_own_view = true
+	_shown = []
 	_scale = ns
 	queue_redraw()
 
@@ -904,6 +919,8 @@ func _gui_input(ev: InputEvent) -> void:
 			_pinch = d
 		else:
 			_off += ev.position - was
+			_own_view = true
+			_shown = []
 			queue_redraw()
 		accept_event()
 	elif ev is InputEventMouseButton and not mobile:
@@ -922,6 +939,8 @@ func _gui_input(ev: InputEvent) -> void:
 		if _tap_at != null and ev.position.distance_to(_tap_at) > 12 * K.S:
 			_tap_far = true
 		_off += ev.position - (_drag_from as Vector2)
+		_own_view = true
+		_shown = []
 		_drag_from = ev.position
 		queue_redraw()
 		accept_event()

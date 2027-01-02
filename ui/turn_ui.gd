@@ -59,6 +59,7 @@ const TurnDueUi := preload("res://ui/turn_due.gd")
 const HitBackUi := preload("res://ui/hit_back.gd")
 const Don := preload("res://core/don.gd")
 const Moments := preload("res://ui/moments.gd")
+const WalkBar := preload("res://ui/walk_bar.gd")
 const Gifts := preload("res://core/gifts.gd")
 
 var t: Dictionary = {}
@@ -98,7 +99,7 @@ func _ready() -> void:
 # under a sheet alone) across `over`, in global pixels; INF when nothing is there.
 func covered_top(over: Rect2) -> float:
 	var top := INF
-	for c in [_strip, _tracker]:
+	for c in [_strip, _tracker, _line]:
 		if is_instance_valid(c) and c.is_visible_in_tree():
 			var r: Rect2 = c.get_global_rect()
 			# Only what sits in the lower part (the list down the side starts near the top: not that).
@@ -106,8 +107,11 @@ func covered_top(over: Rect2) -> float:
 				top = minf(top, r.position.y)
 	return top
 
-# The turn order's bar along the bottom of a sheet, with no strip of yours under it (global; else empty).
+# The turn order's bar along the bottom of a sheet, with no strip of yours under it (global; else empty). The gold
+# "Your move" line too, which lies over it.
 func order_at_foot() -> Rect2:
+	if is_instance_valid(_line) and _line.is_visible_in_tree():
+		return _line.get_global_rect()
 	if _on_map or not is_instance_valid(_tracker) or is_instance_valid(_strip) or not _tracker.is_visible_in_tree():
 		return Rect2()
 	return _tracker.get_global_rect()
@@ -130,7 +134,7 @@ func covered_bottom(over: Rect2) -> float:
 # beside a list down a side, and stopping above the strip at the bottom.
 func clear_of(want: Rect2) -> Rect2:
 	var vs := get_viewport_rect().size
-	for c in [_tracker, _strip]:
+	for c in [_tracker, _strip, _line]:
 		if not (is_instance_valid(c) and c.is_visible_in_tree()):
 			continue
 		var r: Rect2 = c.get_global_rect()
@@ -239,9 +243,10 @@ func _saves_now() -> String:
 
 func _process(_d: float) -> void:
 	_hook(get_tree().root.get_node_or_null("TableNet"))
+	_move_line()
 	var want: bool = active and net != null and net.in_fight() and not t.is_empty()
 	if not want:
-		if get_child_count() > 0:
+		if get_child_count() > (1 if is_instance_valid(_line) else 0):
 			_clear()
 			HitBackUi.watch(self)  # its cards go with the fight
 		return
@@ -295,7 +300,8 @@ func _place() -> Array:
 
 func _clear() -> void:
 	for c in get_children():
-		c.queue_free()
+		if c != _line:
+			c.queue_free()
 	_report_used(0.0)
 	_tracker = null
 	_strip = null
@@ -342,7 +348,7 @@ func _build() -> void:
 	var keep_scroll: int = _scroll.scroll_vertical if is_instance_valid(_scroll) and _scroll.vertical_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED else 0
 	var keep_pop := is_instance_valid(_pop)
 	for c in get_children():
-		if c != _pop:
+		if c != _pop and c != _line:
 			c.queue_free()
 	if not keep_pop:
 		_pop = null
@@ -2109,18 +2115,76 @@ static func move_left(tu: Dictionary, kit: Dictionary, ch := {}) -> Array:
 	var allowed := speed * (1 + int(tu.get("dash", 0))) + int(tu.get("free_ft", 0)) + int(tu.get("free_more", 0))  # (Forceful Blow's: core/table_net.gd free_walk)
 	return [maxi(0, allowed - int(tu.get("moved", 0))), allowed]
 
-var _folded := false  # a phone with the sheet only: the strip folded to one line (tap its title)
-var _fold_was := false
+# A phone held upright: the strip opens as your turn begins and goes at End turn. It folds to one line by itself
+# while your token is picked up on the Map screen (ui/table_map.gd), and opens again once it's down; folded by
+# hand, it stays shut for that turn only (the user's pick B, 2027-01-02, mockups/shots/app/action-bar-options.jpg;
+# game night, 2027-01-01: it was shut on the Map, and Faith had to be told where "open" is).
+var _shut := ""  # the turn it was folded by hand in
+var _aside := false  # the token's picked up
+var _folded: bool:
+	get:
+		return _aside or (_shut != "" and net != null and _shut == net._turn_key())
+	set(v):
+		_shut = net._turn_key() if v and net != null else ""
+		if not v:
+			_aside = false
 
-# The upright Map screen (ui/table_map.gd) folds the strip while it's open, so the map keeps its
-# room on your turn; its title still opens it. As it was again when the map closes.
-func fold_for_map(on: bool) -> void:
-	if on:
-		_fold_was = _folded
-		_folded = true
-	else:
-		_folded = _fold_was
-	_dirty = true
+func step_aside(on: bool) -> void:
+	if on != _aside:
+		_aside = on
+		_dirty = true
+
+# ---------- your move outside a fight, while you read your sheet (the user's pick D, 2027-01-02,
+# mockups/shots/app/your-turn-options.jpg): a gold line over the tabs, and the map a tap away ----------
+var _line: Control
+var _line_key := ""
+
+func _line_wanted() -> bool:
+	if not active or net == null or t.is_empty() or ch.is_empty() or not net.my_walk() or K.keyboard(self) > 0.0:
+		return false
+	for m in get_tree().get_nodes_in_group("cc_maps") + get_tree().get_nodes_in_group("cc_table_map"):
+		if m.is_visible_in_tree() and not m.is_queued_for_deletion():
+			return false  # the map's own bar is gold
+	var sh = _sheet()
+	return sh != null and sh.is_visible_in_tree()
+
+func _move_line() -> void:
+	var key := ""
+	if _line_wanted():
+		key = "%s|%s" % [str(t.get("id", "")), WalkBar.feet_line(net)]
+	if key != _line_key:
+		_line_key = key
+		if is_instance_valid(_line):
+			_line.queue_free()
+		_line = null
+		if key != "":
+			var feet := WalkBar.feet_line(net)
+			var ink: Color = WalkBar.gold(t).text
+			var b := K.P({"fill": ink, "radius": 10}, K.L("Open the map", t.fb, 14, t.accent, HORIZONTAL_ALIGNMENT_CENTER), [14, 7, 14, 7])
+			b.mouse_filter = Control.MOUSE_FILTER_IGNORE  # the whole line takes the tap
+			_line = K.P(WalkBar.box_style(net, t, 14).merged({"shadow": true}), K.HB(10, [
+				K.expand(K.center_v(K.L("Your move" + (" · " + feet if feet != "" else ""), t.fh, 17, ink, HORIZONTAL_ALIGNMENT_LEFT, {"clip": true}))), K.center_v(b)]), [14, 8, 8, 8])
+			_line.name = "MoveLine"
+			add_child(_line)
+			K.on_tap(_line, _walk_on_map)
+			_line.mouse_filter = Control.MOUSE_FILTER_STOP
+		_line_at = Rect2()
+		get_tree().call_group.call_deferred("cc_ask_pill", "_pill_place")
+	if is_instance_valid(_line):
+		var vr := K.room(self)
+		var foot := global_position.y + vr.y - 50 * K.S
+		if is_instance_valid(_tracker) and _tracker.is_visible_in_tree() and not _on_map:
+			foot = _tracker.global_position.y
+		var h := _line.get_combined_minimum_size().y
+		var w := minf(vr.x - 16 * K.S, 520 * K.S)
+		var at := Rect2(global_position.x + (vr.x - w) / 2.0, foot - h - 6 * K.S, w, h)
+		if at != _line_at:
+			_line_at = at
+			_line.size = at.size
+			_line.global_position = at.position
+			get_tree().call_group.call_deferred("cc_ask_pill", "_pill_place")
+
+var _line_at := Rect2()
 var _narrow := false
 
 func _turn_strip(narrow: bool) -> Control:
@@ -2129,31 +2193,44 @@ func _turn_strip(narrow: bool) -> Control:
 	if dstate != "":
 		return _death_strip(narrow, dstate)
 	var tu: Dictionary = net.my_turn()
-	var title := K.L("%s's turn  %s" % [str(net.my_entry().get("name", "Your")), ("▴ open" if _folded else "▾ fold") if not _on_map else ""], t.fb, 12, t.accent)
-	if not _on_map:
-		title.mouse_filter = Control.MOUSE_FILTER_STOP
-		K.on_tap(title, func():
-			_folded = not _folded
+	if _folded and not _on_map and not net.turn_lost():
+		# Three real buttons ("▴ open" was small print: game night, 2027-01-01), and what may need you now over them.
+		var e2 := _big_btn("End turn", true, _end_turn)
+		e2.name = "EndTurn"
+		var op := _big_btn("▴ Actions", false, func():
+			_folded = false
 			_dirty = true)
-	if _folded and not _on_map:
-		var e2 := _chip("End turn", _end_turn, true, 14)
-		var row := [K.expand(K.center_v(title)), _heart(16.0), e2]
+		op.name = "OpenActions"
+		var row := []
 		# Reckless Attack's question (below) folded too: a chip that opens the bar on it.
 		if tu.get("reckless_ask", false) and int(tu.get("attacks", 0)) == 0:
 			var rk := _chip("Reckless?", func():
 				_folded = false
 				_dirty = true)
 			rk.name = "RecklessFolded"
-			row.insert(1, rk)
-		for lg in _let_go_chips():
-			row.insert(1, lg)
+			row.append(rk)
+		row.append_array(_let_go_chips())
 		var bf := _brutal_chip(tu, true)
 		if bf != null:
-			row.insert(1, bf)
-		if row.size() > 3:  # a chip more: the name goes, or it lay over the sheet's Ask button
-			title.text = "▴ open"
+			row.append(bf)
+		var col := K.VB(6)
+		if row.size():
+			var more := K.flow(8, 6)
+			for c in row:
+				more.add_child(c)
+			col.add_child(more)
+		col.add_child(K.HB(8, [K.expand(op), K.center_v(_heart(18.0, [14, 9, 14, 9])), K.expand(e2)]))
 		var rf := _reminder_lines(net.my_entry())
-		return _panel(K.HB(10, row) if rf == null else K.VB(6, [K.HB(10, row), rf]), [12, 6, 8, 6])
+		if rf != null:
+			col.add_child(rf)
+		col.custom_minimum_size.x = minf(_area.size.x - 32 * K.S, 420 * K.S)
+		return _panel(col, [10, 6, 10, 6])
+	var title := K.L("%s's turn  %s" % [str(net.my_entry().get("name", "Your")), "▾ fold" if not _on_map else ""], t.fb, 12, t.accent)
+	if not _on_map:
+		title.mouse_filter = Control.MOUSE_FILTER_STOP
+		K.on_tap(title, func():
+			_folded = true
+			_dirty = true)
 	if net.turn_lost():
 		return _surprised_strip(narrow, title)
 	var kit := _turn_kit()
@@ -2381,6 +2458,14 @@ func _heart(sz := 16.0, pad := [10, 5, 10, 5]) -> Control:
 	var h: Control = Moments.heart(t, func(): Moments.open(get_tree(), t, net), true, sz, pad)
 	h.tooltip_text = "Mark a moment to remember"
 	return h
+
+# A button of the folded strip: gold (End turn) or outlined (Actions), as tall as a thumb needs.
+func _big_btn(text: String, main: bool, fn: Callable) -> Control:
+	var p := K.P({"fill": t.accent if main else t.bg.fill2, "radius": 12, "border": t.accent, "bw": 1.5},
+		K.L(text, t.fb, 16, t.bg.fill2 if main else t.accent, HORIZONTAL_ALIGNMENT_CENTER), [14, 9, 14, 9])
+	K.on_tap(p, fn)
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	return p
 
 func _red_btn(text: String, fn: Callable, main: bool) -> Control:
 	var p := K.P({"fill": t.danger if main else Color(t.danger, 0.12), "radius": 10, "border": t.danger, "bw": 1.5},

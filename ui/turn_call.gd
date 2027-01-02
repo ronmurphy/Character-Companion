@@ -3,7 +3,8 @@
 # the window's edges glow, slowly in and out, and "Your turn" crosses the middle with whose turn it is. The
 # words go after 3 seconds; the glow stays until the mouse moves, a key or a touch, or the turn passes. With
 # another window in front, the app's button in the taskbar asks for attention too. It never takes a tap.
-# A switch in Settings, kept on the device: on by default on a computer, off on a phone or tablet (they buzz).
+# "Your move" the same way, outside a fight (core/table_net.gd _walk_call). On every device, phones and tablets too
+# (the user, 2027-01-01: a big banner for everybody); a switch in Settings, kept on the device, turns it off.
 extends CanvasLayer
 
 const K := preload("res://ui/kit.gd")
@@ -23,7 +24,7 @@ var _words: Control
 static func on() -> bool:
 	var cf := ConfigFile.new()
 	cf.load(PREFS)
-	return str(cf.get_value("app", "turn_screen", "off" if OS.has_feature("mobile") else "on")) != "off"
+	return str(cf.get_value("app", "turn_screen", "on")) != "off"
 
 static func set_on(yes: bool) -> void:
 	var cf := ConfigFile.new()
@@ -37,8 +38,8 @@ static func showing(tree: SceneTree) -> CanvasLayer:
 			return c
 	return null
 
-# line: whose turn, under the big words. tex: their picture, or null (their initials).
-static func call_out(tree: SceneTree, t: Dictionary, name: String, line: String, tex: Texture2D, still := Callable()) -> CanvasLayer:
+# line: whose turn, under the big words. tex: their picture, or null (their initials). says: the big words.
+static func call_out(tree: SceneTree, t: Dictionary, name: String, line: String, tex: Texture2D, still := Callable(), says := "Your turn") -> CanvasLayer:
 	if tree == null or not on():
 		return null
 	var was := showing(tree)
@@ -49,14 +50,14 @@ static func call_out(tree: SceneTree, t: Dictionary, name: String, line: String,
 	c.layer = 79  # the glow: over every card, under the tour (80)
 	c._t = t
 	c.stay = still
-	c._make(name, line, tex, tree.root.get_visible_rect().size.x / K.S)
+	c._make(name, line, tex, says, tree.root.get_visible_rect().size.x / K.S)
 	tree.root.add_child(c)
 	if DisplayServer.get_name() != "headless" and not tree.root.has_focus():
 		tree.root.request_attention()
 	return c
 
 # wide: the screen's width in dp. A phone held upright gets smaller words, and a long name wraps.
-func _make(name: String, line: String, tex: Texture2D, wide: float) -> void:
+func _make(name: String, line: String, tex: Texture2D, says: String, wide: float) -> void:
 	_glow = Control.new()
 	_glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -73,7 +74,7 @@ func _make(name: String, line: String, tex: Texture2D, wide: float) -> void:
 		who.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		who.custom_minimum_size.x = room
 	var mid := K.HB(18 if big else 12, [K.center_v(K.portrait(name, face, _t, tex, "circle")), K.center_v(K.VB(0, [
-		K.L("Your turn", _t.fh, 58 if big else 36, _t.accent), who]))])
+		K.L(says, _t.fh, 58 if big else 36, _t.accent), who]))])
 	mid.alignment = BoxContainer.ALIGNMENT_CENTER
 	_words = K.P({"fill": Color(_t.bg.fill2, 0.93), "radius": 0, "border": _t.accent, "bw": 2}, mid, [14, 14, 14, 14])
 	_words.set_anchors_preset(Control.PRESET_TOP_LEFT)

@@ -80,7 +80,7 @@ func _ready() -> void:
 	_quit_on_back = get_tree().quit_on_go_back
 	get_tree().quit_on_go_back = false
 	add_to_group("cc_back_self")  # it answers Back itself (ui/back_rule.gd leaves it be)
-	get_tree().call_group("cc_turn_ui", "fold_for_map", true)  # the map keeps its room on your turn
+	add_to_group("cc_table_map")  # ui/turn_ui.gd _line_wanted
 	var m := MarginContainer.new()
 	_margin = m
 	K.full(m)
@@ -168,7 +168,7 @@ func _on_changed() -> void:
 	for w in TablePanel.waiting(net, t) if host else []:
 		_top.add_child(w)
 	if walking:
-		var wp := K.P({"fill": Color(t.sheet.fill, 0.96), "radius": 12, "border": t.accent, "bw": 1.5}, WalkBar.row(net, t, false, func(c: int, r: int): _put_back(Vector2i(c, r))), [12, 6, 12, 6])
+		var wp := K.P(WalkBar.box_style(net, t, 12), WalkBar.row(net, t, false, func(c: int, r: int): _put_back(Vector2i(c, r))), [12, 6, 12, 6])
 		wp.name = "WalkPanel"
 		_top.add_child(wp)
 
@@ -201,7 +201,7 @@ func _on_map() -> void:
 	_pic.sight_changed.connect(func(): _light_put(TableNet.running(get_tree())))  # (the button says Darkvision while nothing's lit)
 	_moving = false
 	# Dash, at the map's bottom right while you move on your turn with the Action free (the
-	# strip is folded here): the same as the Action list's Dash, and more squares light at once.
+	# strip is folded then): the same as the Action list's Dash, and more squares light at once.
 	_dash = TablePanel.chip(t, "Dash", _dash_now)
 	_dash.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	_dash.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -302,7 +302,10 @@ const Landing := preload("res://core/landing.gd")
 const SpellWalls := preload("res://core/spell_walls.gd")
 var _into := Vector2i(-1, -1)  # the square in a Wall of Fire they were warned about
 var _beam: Control
-var _beaming := false
+var _beaming := false:
+	set(v):
+		_beaming = v
+		_step_aside()
 
 func _beam_put(net) -> void:
 	if is_instance_valid(_beam):
@@ -345,7 +348,21 @@ func _beam_go(net) -> void:
 
 # ---------- moving your token: tap it, then a lit square ----------
 
-var _moving := false
+var _moving := false:
+	set(v):
+		_moving = v
+		_step_aside()
+
+# Your token picked up, or a spell of yours on its way: your turn's bar folds, so the map has its room, and opens
+# again after (ui/turn_ui.gd _folded).
+var _asides := false
+
+func _step_aside() -> void:
+	var on := _moving or _beaming
+	if on != _asides and is_inside_tree():
+		_asides = on
+		get_tree().call_group("cc_turn_ui", "step_aside", on)
+
 var _reach := {}  # the squares lit: Vector2i → true
 var _free := false  # any square (out of a fight, or not your turn)
 var _dash: Control  # the Dash button on the map, while moving on your turn
@@ -744,7 +761,7 @@ static func open_by(sheet: Control) -> Control:
 
 func _exit_tree() -> void:
 	get_tree().quit_on_go_back = _quit_on_back
-	get_tree().call_group("cc_turn_ui", "fold_for_map", false)
+	get_tree().call_group("cc_turn_ui", "step_aside", false)
 
 func _notification(what: int) -> void:
 	# Not while a question is up over it (who's it for, who's in it): Back cancels that one.

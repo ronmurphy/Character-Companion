@@ -135,6 +135,13 @@ using it. Reliability matters more than new features: a bad night can lose the t
   mid-fight, the fog lifts room by room). What isn't on the rail is in •••. A phone, or a window
   under 700 × 560, keeps the old bar. Pages opened from the rail show one at a time beside it, and
   whatever else sits there (turn bar, cards, the wizard's hat) keeps clear of it.
+- **"Your turn" reaches everybody** (the owner's picks D and B, 2027-01-02, after a game night where
+  players missed their moves). A turn in a fight, and a move outside one with the DM's Turns on, call
+  that player the same way: big words across the screen (`ui/turn_call.gd`, on every device), a sound
+  and a buzz, once each; once more after 30 idle seconds, and when they come back from another app
+  (`core/table_net.gd` `_walk_call`, `_remind_tick`, `_back_tick`). Gold means the table waits for
+  you: the move bar until Done, and a line on the sheet with "Open the map". On a phone held upright
+  the turn's bar opens by itself as the turn begins, and folds only while the token is picked up.
 - **The DM prepares each map** (the owner as a DM, 2026-12-13: "linked tables = encounter, loot,
   npc, etc."), all in `core/map_prep.gd` and never sent. **+ Token** has two tabs, Tokens and
   Encounters; its "This map" list is the DM's roster. An **encounter** (`ui/enc_place.gd`) is a

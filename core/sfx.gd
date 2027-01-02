@@ -21,6 +21,7 @@ const TAKES := {
 	"nat20": ["nat20_roar", "nat20_fanfare"],
 	"nat1": ["nat1_womp", "nat1_fall"],
 	"turn": ["your_turn"],
+	"move": ["your_move"],  # your move outside a fight: softer (two harp notes)
 	"blade_swing": ["sword_swing_1", "sword_swing_2", "sword_swing_3"],
 	"blade_hit": ["sword_hit_1", "sword_hit_2", "sword_hit_3"],
 	"blunt_swing": ["club_swing"],
