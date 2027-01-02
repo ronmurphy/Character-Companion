@@ -109,7 +109,11 @@ static func bonus_of(st: Dictionary) -> String:
 				return str(x.get("name", ""))
 	return ""
 
-static func voiced(sp: Dictionary) -> bool:
+# ch: who casts it, when that's a character. A 2014 Archdruid "can ignore the verbal and somatic components of your druid
+# spells" (SRD 5.1 page 21); 2024's has no such words.
+static func voiced(sp: Dictionary, ch := {}) -> bool:
+	if str(sp.get("source", "")) == "Druid" and not ch.is_empty() and not Edition.is_2024(ch) and load("res://core/effects.gd").has_feature(ch, "Archdruid"):
+		return false
 	# A spell with a spoken part. From an item it has none, but a scroll is read aloud, and one a class feature casts (no
 	# item's id: ui/sheet.gd cast_by) is cast as any. One that doesn't say: it has.
 	if sp.get("item") is Dictionary and str(sp.item.get("id", "?")) != "" and not str(sp.item.get("name", "")).contains("Scroll"):

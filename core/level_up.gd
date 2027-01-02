@@ -651,6 +651,8 @@ static func do_record(ch: Dictionary, rec: Dictionary) -> bool:
 					and (not e.get("apart", false) or str(x.get("source", "")) == str(e.get("source", "")))):
 				ch[pair[0]].append((e as Dictionary).duplicate(true))
 	FillIn.regrow(ch)
+	if rec.get("swap") is Dictionary:  # an invocation given up may have brought a skill that's doubled
+		rec["moved"] = load("res://core/maker.gd").keep_expertise(ch)
 	if rec.get("slots_after") is Dictionary:
 		_set_slots(ch, rec.slots_after)
 	if not (ch.get("levelUps") is Array):
@@ -735,6 +737,10 @@ static func undo(ch: Dictionary, ci: int) -> bool:
 	ch["spells"] = U.ag(ch, "spells").filter(func(x): return str(x.get("levelUp", "")) != id)
 	if r.get("swap") is Dictionary:
 		Swap.back(ch, r.swap)
+		for x in U.ag(r, "moved"):
+			for m in U.ag(ch, "modifiers"):
+				if str(m.get("type", "")) == "expertise" and str(m.get("source", "")) == "Expertise" and str(m.get("subType", "")) == x[1]:
+					m["subType"] = x[0]
 	FillIn.regrow(ch)
 	if r.get("slots_after") is Dictionary and r.get("slots_before") is Dictionary:
 		var before: Dictionary = r.slots_before

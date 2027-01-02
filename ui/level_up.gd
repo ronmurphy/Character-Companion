@@ -1020,6 +1020,7 @@ func _apply(p: Dictionary) -> void:
 	var swapped := Swap.said(rec)
 	s._toast("Level up", [["%s is level %d: %s %d" % [name, int(rec.total), str(rec["class"]), int(rec.to)], t.text], ["+%d hit points" % int(rec.hp_add), t.success]]
 		+ ([["%s instead of %s" % swapped, t.text]] if swapped.size() else [])
+		+ ([[Maker.moved_text(rec.moved), t.text]] if U.ag(rec, "moved").size() else [])
 		+ ([["Your build's spells: " + ", ".join(learned), t.text]] if learned.size() else []), str(int(rec.total)))
 	# Enough XP for one more: the next one now. First what a subclass picked late still asks (a Hunter's Prey).
 	var more := LevelUp.due(ch) > 0

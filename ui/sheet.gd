@@ -3930,7 +3930,7 @@ var _broke := []  # …and what else it ended (an Invisibility, 2024's Sanctuary
 # "you give away your position if you make noise"). Not a Subtle one. True when it did.
 func _spoke(sp: Dictionary) -> bool:
 	_heard = {}
-	if Hide.total(ch) <= 0 or not Hide.voiced(sp) or Materials.subtle == Materials.key(sp):
+	if Hide.total(ch) <= 0 or not Hide.voiced(sp, ch) or Materials.subtle == Materials.key(sp):
 		return false
 	_heard = Hide.rec(ch)
 	Hide.stop(ch)

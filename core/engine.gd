@@ -446,7 +446,8 @@ static func compute(ch: Dictionary) -> Dictionary:
 		var prof := 0.0
 		if x.has("proficiency", id):
 			prof = 1
-		if x.has("expertise", id):
+		# (Ours only on a skill still trained: "choose two of your skill proficiencies". core/maker.gd keep_expertise moves it.)
+		if x.find("expertise", id).any(func(m): return prof == 1 or str(m.get("source", "")) != "Expertise"):
 			prof = 2
 		var parts: Array = [{"label": SHORT[ab] + (" modifier" if ab == s[1] else " modifier (Primal Knowledge, raging)"), "value": x.am(ab)}]
 		if prof > 0:

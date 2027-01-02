@@ -1180,6 +1180,8 @@ static func hunter_swap(ch: Dictionary, swap: Dictionary, to: String) -> void:
 		if U.dg(r, "picks").get("hunter") == [swap.now]:
 			r.picks.hunter = [to]
 
+const SCHOLAR := ["arcana", "history", "investigation", "medicine", "nature", "religion"]  # what a 2024 wizard's may be
+
 # How many skills a class doubles at exactly this level (Expertise).
 static func expertise_at(year: String, cn: String, lv: int) -> int:
 	if cn == "Rogue":
@@ -1322,7 +1324,7 @@ static func asks(ch: Dictionary, ci: int, to: int, sub := "", rec := {}) -> Arra
 		var had: Array = subs.call("expertise")
 		var prof: Array = subs.call("proficiency")
 		var want := []
-		for s in (["arcana", "history", "investigation", "medicine", "nature", "religion"] if cn == "Wizard" else U.ag(U.dg(ch, "made"), "expertise") + cl.get("expertise", []) + cl.skills.best + GOOD_SKILLS):
+		for s in (SCHOLAR if cn == "Wizard" else U.ag(U.dg(ch, "made"), "expertise") + cl.get("expertise", []) + cl.skills.best + GOOD_SKILLS):
 			if not s in want:
 				want.append(s)
 		var from: Array = skills.call(func(s): return s in want and s in prof and not s in had)
@@ -1948,6 +1950,8 @@ static func grow(ch: Dictionary, rec: Dictionary) -> void:
 # rests its uses come back on, as they are at the level it's at again.
 static func shrink(ch: Dictionary) -> void:
 	var made: bool = ch.get("made") is Dictionary
+	if land_class(ch) < 0:  # no circle any more: the land chosen after a rest goes with it, and level 3 asks again
+		U.dg(ch, "state").erase("land")
 	var still := U.ag(ch, "levelUps").map(func(x): return str(x.get("id", "")))
 	for sp in U.ag(ch, "spells"):
 		var free = sp.get("usesBy")
@@ -1969,6 +1973,33 @@ static func shrink(ch: Dictionary) -> void:
 			for e in ch.resources:
 				if e.name == r.name:
 					e.reset = r.reset
+
+# Expertise doubles a proficiency ("choose two of your skill proficiencies", both years). One whose skill has gone, with a
+# species or an invocation given up, goes to another skill they're trained in: the app's pick, as for a level's own.
+# What moved: [[from, to], …], ids.
+static func keep_expertise(ch: Dictionary) -> Array:
+	var all := U.ag(ch, "modifiers").filter(func(m): return str(m.get("type", "")) == "expertise")
+	var prof := _trained(ch, {})
+	var out := []
+	for m in all:
+		if str(m.get("source", "")) != "Expertise" or m.subType in prof:
+			continue
+		var cn := str(U.ag(ch, "classes")[0].get("name", ""))  # whose Expertise: the level's it came with
+		for r in U.ag(ch, "levelUps"):
+			if str(r.get("id", "")) == str(m.get("levelUp", "")):
+				cn = str(r.get("class", ""))
+		var cl: Dictionary = classes(_year(ch)).get(cn, {})
+		var from: Array = SCHOLAR if cn == "Wizard" else Rules.SKILLS.map(func(s): return s[0])
+		var to := _pick_skills(from.filter(func(s): return s in prof), 1, U.ag(U.dg(ch, "made"), "expertise"), cl.get("expertise", []) + U.ag(U.dg(cl, "skills"), "best"),
+			all.map(func(e): return e.subType))
+		if to.size():
+			out.append([str(m.subType), str(to[0])])
+			m.subType = to[0]
+	return out
+
+# That, in words: "Expertise: Perception → Stealth".
+static func moved_text(moved: Array) -> String:
+	return "Expertise: " + ", ".join(moved.map(func(x): return "%s → %s" % x.map(func(id): return Rules.tool_name(id) if not Rules.SKILLS.any(func(s): return s[0] == id) else Rules.SKILLS.filter(func(s): return s[0] == id)[0][2])))
 
 # ---------- another species, on a character already made ----------
 
@@ -2042,6 +2073,13 @@ static func change_species(ch: Dictionary, to: Dictionary) -> void:
 		c.tools.species = _pick_skills(sp.pick.tool, 1, U.ag(U.dg(to, "tools"), "species"), sp.pick.tool, _trained(ch, {}))
 	if c.year != "2024":  # a skill the new species brings that they had: another one (twice, above)
 		c["free_skills"] = _free_skills(c, U.ag(to, "free_skills"), fixed_skills(c) + c.skills + _trained(ch, {}))
+	else:  # 2024 has no such rule, but "one skill of your choice", and Skilled's three, aren't ones a level gave already
+		var had: Array = fixed_skills(c) + c.skills + _trained(ch, {}) + tools_of(c)
+		var pick := U.dg(sp, "pick")
+		var n := int(pick.get("skill", 0))
+		var best: Array = classes(c.year)[c["class"]].skills.best
+		var own := _pick_skills(pick.skill_from if pick.has("skill_from") else GOOD_SKILLS, n, c.free_skills.slice(0, n), best, had)
+		c["free_skills"] = own + _pick_skills(GOOD_SKILLS + tools(), c.free_skills.size() - n, c.free_skills.slice(n), best, had + own)
 	var sname := species_name(c)
 	ch.identity.species = sname
 	ch.identity.size = c.size
@@ -2077,3 +2115,4 @@ static func change_species(ch: Dictionary, to: Dictionary) -> void:
 			_sub_spells(ch, rec, str(c.year), str(cls.name), _sub_of(cls), lv)
 			ch.spells.append_array(U.ag(rec, "spells"))
 	FillIn.regrow(ch)
+	keep_expertise(ch)

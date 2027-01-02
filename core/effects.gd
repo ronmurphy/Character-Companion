@@ -361,7 +361,7 @@ static func _in_silence(ch: Dictionary, spell: String, sp: Dictionary) -> bool:
 		return false
 	if U.dg(one, "item").get("scroll", false) == true and not Edition.is_2024(ch):
 		return false
-	return load("res://core/hide.gd").voiced(one)
+	return load("res://core/hide.gd").voiced(one, ch)
 
 # Beast Spells in a beast's shape, by the spell's components on the sheet. 2014: "many of your druid
 # spells", but "you aren't able to provide material components" (Archdruid at 20 ignores those "that

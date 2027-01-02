@@ -404,7 +404,7 @@ static func _ended(ch: Dictionary, r: Dictionary, dmg: int) -> Array:
 	if spell:
 		var Hide = load("res://core/hide.gd")
 		var sp: Dictionary = U.ag(ch, "spells")[int(r.i)]
-		if Hide.total(ch) > 0 and Hide.voiced(sp):
+		if Hide.total(ch) > 0 and Hide.voiced(sp, ch):
 			Hide.stop(ch)
 			gone.append("Hidden")
 		gone.append_array(ItemPlay.broken_by(ch, "cast"))

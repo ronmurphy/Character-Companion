@@ -46,6 +46,23 @@ static func _srd_class(ch: Dictionary, name: String) -> Dictionary:
 static func arcanum(lv: int) -> int:
 	return mini(9, 6 + (lv - 11) / 2) if lv >= 11 else 0
 
+# Is this spell a warlock's Mystic Arcanum of level lv: their own, not a species', a feat's or an item's.
+static func _is_arcanum(sp, lv: int) -> bool:
+	return sp is Dictionary and not (sp.get("item") is Dictionary) and int(U.num(sp.get("level"))) == lv and str(sp.get("source", "")).to_lower() == "warlock"
+
+static func _arcanum_words(levels: Array) -> String:  # "2 Mystic Arcanum spells (levels 6 and 7)"
+	return "%d Mystic Arcanum %s (%s %s)" % [levels.size(), "spell" if levels.size() == 1 else "spells", "level" if levels.size() == 1 else "levels", " and ".join(levels.map(func(l): return str(l)))]
+
+# "1 Mystic Arcanum spell (level 6) to pick": one at each level, "choose one 6th-level spell" (both years). "" when that's what they
+# have. More is only said: the DM may have given one.
+static func arcana_text(a: Dictionary) -> String:
+	var none := a.keys().filter(func(l): return int(a[l]) == 0)
+	var bits := [_arcanum_words(none) + " to pick"] if none.size() else []
+	for l in a:
+		if int(a[l]) > 1:
+			bits.append("%d arcana of level %s: the rules give one" % [int(a[l]), l])
+	return " · ".join(bits)
+
 static func _cname(name: String) -> String:
 	return name.strip_edges().capitalize()
 
@@ -156,7 +173,10 @@ static func casters(ch: Dictionary, computed := {}) -> Array:
 			over = mini(free_left, maxi(0, have_c - cmax))
 			have_c -= over
 			free_left -= over
-		out.append({"name": name, "level": lv, "kind": kind, "ability": ab, "max_level": top, "arcanum": arc, "secrets": secrets, "secret_cantrips": secret_cantrips,
+		var arcana := {}  # how many at each of its levels: one is right
+		for l in range(6, arc + 1):
+			arcana[l] = U.ag(ch, "spells").filter(func(sp): return _is_arcanum(sp, l)).size()
+		out.append({"name": name, "level": lv, "kind": kind, "ability": ab, "max_level": top, "arcanum": arc, "arcana": arcana, "secrets": secrets, "secret_cantrips": secret_cantrips,
 			"savant": savant,  # of its places, those for evocation spells
 			"extra": FIEND_2014 if y == "2014" and name == "Warlock" and str(c.get("subclass", "")).to_lower().contains("fiend") else [],
 			"cantrips": [have_c, cmax], "spells": [have_s, smax] if top > 0 else [0, 0], "free": [free_secrets - free_left, free_secrets],
@@ -328,15 +348,17 @@ static func removable(ch: Dictionary, i: int) -> bool:
 	return (not x.get("alwaysPrepared", false) or U.dg(x, "added").get("secret", false)) and not (x.get("item") is Dictionary) and (not (x.get("uses") is Dictionary) or x.get("added") is Dictionary) and not caster(ch, str(x.get("source", ""))).is_empty()
 
 # The places still open: [{name, cantrips, spells, secret, what}] for each class with any (spells: for a
-# preparing class, how many more it may prepare; secret: a Lore bard's two beside those, from `secrets`' lists).
+# preparing class, how many more it may prepare; secret: a Lore bard's two beside those, from `secrets`' lists; arcana: a
+# warlock's Mystic Arcanum levels with no spell yet, which the app doesn't fill by itself).
 static func open(ch: Dictionary, computed := {}) -> Array:
 	var out := []
 	for c in casters(ch, computed):
 		var nc := maxi(0, int(c.cantrips[1]) - int(c.cantrips[0]))
 		var ns := maxi(0, int(c.spells[1]) - int(c.spells[0]))
 		var nf := maxi(0, int(c.free[1]) - int(c.free[0]))
-		if nc + ns + nf > 0:
-			out.append({"name": c.name, "level": c.level, "cantrips": nc, "spells": ns, "secret": nf, "secrets": c.secrets, "what": c.what, "kind": c.kind})
+		var arcana: Array = c.arcana.keys().filter(func(l): return int(c.arcana[l]) == 0)
+		if nc + ns + nf + arcana.size() > 0:
+			out.append({"name": c.name, "level": c.level, "cantrips": nc, "spells": ns, "secret": nf, "secrets": c.secrets, "arcana": arcana, "what": c.what, "kind": c.kind})
 	return out
 
 # "2 spells for your book and 1 cantrip" (the note on the Spells tab).
@@ -356,6 +378,8 @@ static func open_text(o: Dictionary) -> String:
 		bits.append("%d %s" % [nc, "cantrip" if nc == 1 else "cantrips"])
 	if int(o.get("secret", 0)) > 0:
 		bits.append(secret_text(int(o.secret), o.secrets))
+	if U.ag(o, "arcana").size():
+		bits.append(_arcanum_words(o.arcana))
 	return " and ".join(bits)
 
 # "2 spells from any class (Additional Magical Secrets)".
@@ -368,7 +392,7 @@ static func secret_ok(e: Dictionary, lists: Array, top: int) -> bool:
 
 # The note's key: it stays hidden after "Not now" until the open places change.
 static func open_key(ch: Dictionary, computed := {}) -> String:
-	return ",".join(open(ch, computed).map(func(o): return "%s:%d:%d" % [o.name, o.cantrips, o.spells] + (":%d" % o.secret if int(o.secret) > 0 else "")))
+	return ",".join(open(ch, computed).map(func(o): return "%s:%d:%d" % [o.name, o.cantrips, o.spells] + (":%d" % o.secret if int(o.secret) > 0 else "") + (":a%s" % "-".join(o.arcana.map(func(l): return str(l))) if U.ag(o, "arcana").size() else "")))
 
 # A Refresh from D&D Beyond: the spells added here that the new download hasn't got come along.
 # By the free rules' name (D&D Beyond's "Leomund's Tiny Hut" is the SRD's "Tiny Hut").

@@ -56,7 +56,7 @@ made from the books by `tools/srd_classes.py`.
 | Font of Inspiration: a spell slot for one use, no action | | p. 32 | `core/class_play.gd font`: a button on its row and on the sheet | class_play | **fixed** |
 | Jack of All Trades: half the bonus on other checks; 2014 on initiative too | p. 12 | p. 32 | `core/engine.gd` | srd_fixes | right |
 | Song of Rest: a d6 (d8, d10, d12) more for each who spends Hit Dice | p. 12 | (gone) | `core/class_play.gd song`, `core/table_net.gd song_here`, `ui/sheet.gd _song_roll` | class_play | **fixed** |
-| Expertise at 3 and 10 (2024: 2 and 9) | p. 13 | p. 32 | `core/maker.gd expertise_at` | build_plan | right |
+| Expertise at 3 and 10 (2024: 2 and 9) | p. 13 | p. 32 | `core/maker.gd expertise_at`; one whose skill has gone moves to another they're trained in, `keep_expertise` | build_plan, duet02_maker | **fixed** |
 | Countercharm: 2014 an action, advantage within 30 ft; 2024 a reaction, the failed save again | p. 13 | p. 33 | 2014: an action in the turn's list; friends' phones give the advantage while it lasts (`core/table_net.gd my_charm`, `charmer`). 2024: on the failed save's card, the bard's player saying yes at the table (`core/again.gd`). Players' saves only: a creature on the party's side rolls on the DM's device, which doesn't ask | everyday | **fixed** |
 | Magical Secrets: any class's (2014), Cleric, Druid and Wizard lists (2024) | p. 13 | p. 33 | `core/spell_list.gd` | spell_add, srd_review2 | right; 2014's count of two at 10, 14 and 18 isn't watched |
 | Superior Inspiration: at initiative, one (2024: two) ready | p. 13 | p. 33 | `core/play.gd at_initiative` | class_play | **fixed** |

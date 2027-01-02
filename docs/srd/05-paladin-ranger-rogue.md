@@ -83,7 +83,7 @@ level); the feature tables (slots, Channel Divinity, Favored Enemy, Sneak Attack
 
 | Rule | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
-| Expertise, at 1 and 6; 2014 with thieves' tools | p. 39 | p. 61 | `core/maker.gd asks` | maker | right |
+| Expertise, at 1 and 6; 2014 with thieves' tools | p. 39 | p. 61 | `core/maker.gd asks`; never on a skill they aren't trained in, `keep_expertise`, `core/engine.gd` | maker, duet02_maker | **fixed** |
 | Sneak Attack | p. 39 | p. 61–62 | `core/play.gd sneak_now`, `ui/sheet.gd _sneak_roll`. Beside the target (`ui/target_pick.gd ally_by`): a player, a steed, or an NPC the DM has aimed at it (2014: a monster turned on it too); of any other friendly NPC the phones don't know | srd_fixes, srd_1228_table | **fixed** |
 | Thieves' Cant, and 2024's one more language | p. 39 | p. 62 | `core/maker.gd` | maker | right |
 | Cunning Action | p. 40 | p. 62 | `core/bonus.gd` | bonus | right |

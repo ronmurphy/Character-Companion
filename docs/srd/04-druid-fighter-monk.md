@@ -34,7 +34,7 @@ level); the feature tables (slots, cantrips, Wild Shape uses, ki, Martial Arts d
 | Primal Strike: 1d8 once a turn, a weapon's hit or a beast's, its type asked; 2d8 at 15 | | p. 43 | `core/class_play.gd primal_strike`, `ui/sheet.gd _turn_rider` | druid_fighter_monk | **fixed** |
 | Potent Spellcasting: WIS on a druid cantrip; 300 ft farther at 15 | | p. 43 | `core/class_play.gd potent`, `far` | druid_fighter_monk | **fixed** |
 | Beast Spells at 18 | p. 21 | p. 43 | `core/effects.gd _beast_spell` | srd_fixes | right |
-| Archdruid: 2014 endless Wild Shape, no V, S or cheap M | p. 21 | | `core/play.gd wild_left`, `core/materials.gd` | srd_druid, materials | right |
+| Archdruid: 2014 endless Wild Shape, no V, S or cheap M | p. 21 | | `core/play.gd wild_left`, `core/materials.gd`; no words in a Silence or while hidden, `core/hide.gd voiced` | srd_druid, materials, duet02_maker | **fixed** |
 | Archdruid: one Wild Shape back at initiative with none left | | p. 43 | `core/play.gd at_initiative` | druid_fighter_monk | **fixed** |
 | Archdruid, Nature Magician: Wild Shapes into a slot | | p. 43 | `core/slots_back.gd mage`, in the same window | slots_back | **fixed** |
 | Timeless Body, Longevity | p. 21 | p. 43 | | | at the table |

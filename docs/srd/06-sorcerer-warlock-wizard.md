@@ -55,7 +55,7 @@ level); the feature tables (slots, Sorcery Points, invocations known) are in `da
 | Pact of the Chain, Pact of the Tome | p. 47–48 | p. 73–74 | `core/invocations.gd`, `core/maker.gd`; 2024's book has other spells after a rest if you like (`core/swap_option.gd book_swaps`), 2014's Book of Ancient Secrets lets you cast your own rituals (`core/play.gd can_ritual`) | invocations, duet30_cast | **fixed** |
 | Magical Cunning: half the pact slots back, a minute | | p. 72 | `core/class_play.gd cunning`, under its circle on the sheet | sorcerer_warlock_wizard | **fixed** |
 | Contact Patron | | p. 72 | `data/srd_origins.json` class_spells; its free casting makes the save by itself (`ui/sheet.gd _cast`) | maker, duet30_cast | **fixed** |
-| Mystic Arcanum | p. 48 | p. 72 | `core/maker.gd`, `core/spell_list.gd` | maker, spell_add | right |
+| Mystic Arcanum | p. 48 | p. 72 | `core/maker.gd`, `core/spell_list.gd`; one at each level is counted, and said when one waits or there are two | maker, spell_add, duet02_maker | **fixed** |
 | Eldritch Master: all the pact slots | p. 48 | p. 72 | `core/class_play.gd cunning` | sorcerer_warlock_wizard | **fixed** |
 | Fiend, Expanded Spell List | p. 50 | | `core/spell_list.gd FIEND_2014` | sorcerer_warlock_wizard | **fixed** |
 | Fiend Spells, always prepared | | p. 76 | `data/srd_origins.json` sub_spells | spell_add | right |

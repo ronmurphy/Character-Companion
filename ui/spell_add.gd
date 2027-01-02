@@ -52,7 +52,7 @@ static func open(sheet, cname := "") -> void:
 			a.cls = o.name
 			break
 	for o in SpellList.open(sheet.ch, sheet.s):  # only a Lore bard's two of any class left: those lists shown
-		if o.name == a.cls and int(o.cantrips) + int(o.spells) == 0:
+		if o.name == a.cls and int(o.cantrips) + int(o.spells) == 0 and int(o.secret) > 0:
 			a.secrets = true
 	a._show()
 
@@ -127,6 +127,9 @@ func _head() -> void:
 				_head()
 				_fill()))
 		head_v.add_child(h._chip_flow(chips))
+	var waits: Array = c.arcana.keys().filter(func(l): return int(c.arcana[l]) == 0)
+	if level == -2 and waits.size() and int(c.cantrips[1]) <= int(c.cantrips[0]) and int(c.spells[1]) <= int(c.spells[0]):
+		level = int(waits[0])  # only a Mystic Arcanum left to pick
 	if level == -2:
 		level = 0 if int(c.cantrips[1]) > int(c.cantrips[0]) and int(c.spells[1]) <= int(c.spells[0]) else int(c.max_level)
 	var lv_chips := [h._choice("All", level == -1, _set_level.bind(-1))]
@@ -173,6 +176,8 @@ func _note(c: Dictionary) -> String:
 		bits.append("%d %s to pick" % [nc, "cantrip" if nc == 1 else "cantrips"])
 	elif nc < 0:
 		bits.append("%d too many cantrips" % -nc)
+	if SpellList.arcana_text(c.arcana) != "":
+		bits.append(SpellList.arcana_text(c.arcana))
 	var nf := int(c.free[1]) - int(c.free[0])
 	if nf > 0:
 		bits.append("%s: tap Magical Secrets" % SpellList.secret_text(nf, c.secrets) if not secrets else SpellList.secret_text(nf, c.secrets))

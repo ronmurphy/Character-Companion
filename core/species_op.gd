@@ -16,7 +16,7 @@ const Book := preload("res://core/my_book.gd")
 const BookPage := preload("res://core/book_page.gd")
 
 const MAX_TRAITS := 12
-const HELP := "species {name} changes the character's species (race): the old one's traits come off and the new one's go on. A free rules' species needs only its name (e.g. \"Dwarf\", \"Wood Elf\"). For one from a book, read its page first, then {\"op\": \"species\", \"name\": \"…\", \"source_url\": \"<the page>\", \"size\": \"Small\", \"speed\": 30, \"traits\": [{\"name\": \"…\", \"text\": \"your own words\", \"modifiers\": […], \"uses\": {…}, \"activation\": \"…\"}]}, every trait in this one change (fields as in fill_in_guide)"
+const HELP := "species {name} changes the character's species (race): the old one's traits come off and the new one's go on. A free rules' species needs only its name (e.g. \"Dwarf\", \"Wood Elf\"), and skills: [\"…\"] where it gives skills of the player's choice; a 2024 Human also feat: the Origin feat they choose. For one from a book, read its page first, then {\"op\": \"species\", \"name\": \"…\", \"source_url\": \"<the page>\", \"size\": \"Small\", \"speed\": 30, \"traits\": [{\"name\": \"…\", \"text\": \"your own words\", \"modifiers\": […], \"uses\": {…}, \"activation\": \"…\"}]}, every trait in this one change (fields as in fill_in_guide)"
 
 static func _err(code: String, why: String) -> Dictionary:
 	return {"ok": false, "error": code, "why": why}
@@ -46,6 +46,18 @@ static func build(ch: Dictionary, o: Dictionary, pages: Dictionary, checked := t
 	var traits: Array = U.ag(o, "traits")
 	var free := _free(name, year)
 	if not free.is_empty() and traits.is_empty():
+		if U.ag(o, "skills").size():
+			free["free_skills"] = U.ag(o, "skills").map(func(s): return U.slug(str(s)))
+		var as_one: Dictionary = (ch.made as Dictionary).duplicate()  # them, as this species
+		as_one.erase("own_species")
+		as_one.merge(free, true)
+		if year == "2024" and U.dg(Maker.species_of(as_one), "pick").has("feat"):  # "an Origin feat of your choice"
+			var can := Maker.free_feats(as_one)
+			var said := str(o.get("feat", "")).strip_edges().to_lower()
+			var got := can.filter(func(f): return str(f).to_lower() == said)
+			if got.is_empty():
+				return _err("need_feat", "A %s gets an Origin feat of the player's choice (and a skill: skills). Ask them which, then send it as feat: %s. Skilled is what the rules recommend." % [name, ", ".join(can)])
+			free["feat"] = got[0]
 		return {"ok": true, "name": name, "to": free, "parts": []}
 	if traits.is_empty() or traits.size() > MAX_TRAITS:
 		return _err("need_traits", "%s isn't in the free rules or the player's own rulebooks (the app has %s), so the change needs its traits: read its page, then send every trait in this one change. %s" % [name, ", ".join(Maker.species(year).map(func(s): return str(s.name))), HELP])
@@ -120,6 +132,13 @@ static func lines(was: Dictionary, now: Dictionary) -> Array:
 		out.append("Comes off: " + ", ".join(off))
 	if on.size():
 		out.append("Goes on: " + ", ".join(on))
+	var twice := func(ch: Dictionary) -> Array: return U.ag(ch, "modifiers").filter(func(m): return str(m.get("type", "")) == "expertise").map(func(m): return str(m.subType))
+	var ta: Array = twice.call(was)
+	var tb: Array = twice.call(now)
+	var gone := ta.filter(func(x): return not x in tb)
+	var new := tb.filter(func(x): return not x in ta)
+	if gone.size() and gone.size() == new.size():
+		out.append(Maker.moved_text(range(gone.size()).map(func(i): return [gone[i], new[i]])))
 	var sa := Rules.compute(was)
 	var sb := Rules.compute(now)
 	if sa.speeds != sb.speeds:

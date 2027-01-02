@@ -211,7 +211,7 @@ static func guide(ch: Dictionary) -> String:
 		"## species op (another race, for a character made in the app)",
 		"{\"op\": \"species\", \"name\": \"<its name>\", \"source_url\": \"<the page you read>\", \"size\": \"Small\" | \"Medium\", \"speed\": 30, \"traits\": [{\"name\": \"Brave\", \"text\": \"<your own words>\", \"modifiers\": [{\"type\": \"advantage\", \"subType\": \"saving-throws\", \"restriction\": \"against being frightened\"}]}, {\"name\": \"Quick Hands\", \"text\": \"…\", \"modifiers\": [{\"type\": \"proficiency\", \"subType\": \"sleight-of-hand\"}]}], \"spells\": [{\"name\": \"Light\", \"level\": 1}]}",
 		"Every trait goes in this ONE change, each with text and the fields of a feature above (modifiers, uses, activation). The old race's traits, resistances and spells come off by themselves. spells: only those the race gives, level = the character level it comes at. languages: a list. %s" % ("up: the race's ability score increases, e.g. {\"dex\": 2, \"cha\": 1}: ask the player when they may choose." if year == "2014" else "In 2024 a race adds nothing to the ability scores (the background does)."),
-		"A race of the free rules needs only {\"op\": \"species\", \"name\": \"Dwarf\"}.",
+		"A race of the free rules needs only {\"op\": \"species\", \"name\": \"Dwarf\"}, and skills: [\"…\"] where it gives skills of the player's choice; a 2024 Human also feat: the Origin feat they choose (ask them).",
 		"",
 		"\n".join(mods_guide()),
 		"",
