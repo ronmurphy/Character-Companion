@@ -1391,6 +1391,16 @@ static func asks(ch: Dictionary, ci: int, to: int, sub := "", rec := {}) -> Arra
 	for l in range(int(rec.get("sub_since", to)), to):
 		var plain := asks(ch, ci, l, "-").map(func(a): return a.key) + ["hunter", "dragon"] + out.map(func(a): return a.key)
 		out += asks(ch, ci, l, sub if sub != "" else "-").filter(func(a): return not a.key in plain)
+	# 2014's Lore bard, level 3: "choose two of your skill proficiencies", and the college's three skills with it. Expertise may
+	# go on one of those three (the owner, 2027-01-02), so they're asked first; one let go isn't offered, and its Expertise goes.
+	var twice := out.filter(func(a): return a.key == "expertise")
+	var three := out.filter(func(a): return a.key == "skills")
+	if y == "2014" and twice.size() and three.size():
+		var can: Array = twice[0].from.map(func(e): return e.id) + _picked(U.dg(ch, "made"), rec, three[0])
+		twice[0].from = skills.call(func(s): return s in can)
+		twice[0].n = mini(x, twice[0].from.size())
+		out.erase(twice[0])
+		out.insert(out.find(three[0]) + 1, twice[0])
 	_inside(ch, y, cn, rec, out, ask)
 	return out.filter(func(a): return int(a.n) > 0)
 
