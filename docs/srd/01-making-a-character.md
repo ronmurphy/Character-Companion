@@ -28,7 +28,7 @@ How a section is read, and what the states mean: [srd-reading.md](../srd-reading
 | Hit points at level 1: the whole die and CON | class pages | p. 22 | `core/maker.gd _begin` | maker | right |
 | Saves and skills: the modifier, and the proficiency bonus if trained | p. 76 on | p. 22 | `core/engine.gd compute` | unit | right |
 | Passive scores: 10 and the check's bonus | p. 78 | p. 22, 186 | `core/engine.gd compute` | unit, srd_making | right |
-| …5 more with advantage on that check, 5 less with disadvantage | p. 78, 81 | p. 186 | `core/engine.gd _passive_edge`: items, features, Poisoned, 2014's Exhaustion | srd_making | **fixed** (was left out) |
+| …5 more with advantage on that check, 5 less with disadvantage | p. 78, 81 | p. 186 | `core/engine.gd _passive_edge`: items, features, Poisoned, 2014's Exhaustion; Enhance Ability and Foresight on you too, and not Poisoned while immune to it (2027-01-02) | srd_making, duet02_spells | **fixed** |
 | Initiative is a Dexterity check | section 9 | p. 22 | `core/engine.gd compute` | unit | right |
 | Armor Class with no armor: 10 and DEX | section 7 | p. 22 | `core/engine.gd compute` | unit | right |
 | Attack and damage: STR for melee, DEX for ranged, unless the weapon says | section 9 | p. 22 | `core/engine.gd compute` | unit | right |

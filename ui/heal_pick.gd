@@ -58,7 +58,8 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and load("res://ui/back_rule.gd").once(self):  # Android 16 sends it twice
 		_finish({"cancel": true})
 
-# The spell's reach in feet: Touch 5, Self 0 (you only), else its range (60 when it says none).
+# The spell's reach in feet: Touch 5, Self 0 (you only), else its range (60 when it says none). Mass Cure Wounds: to its
+# point, and its sphere's 30 ft from there.
 static func reach_of(sp: Dictionary) -> int:
 	var c: Dictionary = sp.get("computed", {}) if sp.get("computed") is Dictionary else {}
 	var r = c.get("range")
@@ -67,7 +68,8 @@ static func reach_of(sp: Dictionary) -> int:
 		return 0
 	if origin == "Touch":
 		return 5
-	return int(float(r.get("feet", 0))) if r is Dictionary and r.get("feet") != null else 60
+	var past := int(float(r.get("aoeValue", 0))) if r is Dictionary and r.get("aoeValue") != null and sp.get("healing") != null and str(sp.get("description", "")).contains("centered on that point") else 0
+	return int(float(r.get("feet", 0))) + past if r is Dictionary and r.get("feet") != null else 60
 
 # How many it heals at once: "up to six creatures" (Mass Cure Wounds, Mass Healing Word, Prayer of
 # Healing), else one.

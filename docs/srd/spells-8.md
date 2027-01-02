@@ -31,13 +31,13 @@ The class lists (2014 pages 105–113, 2024 in each class) match `data/srd_spell
 | Spell | 2014 | 2024 | In the app | Check | State |
 |---|---|---|---|---|---|
 | Astral Projection | p. 119 | p. 111 | The words; its materials for each creature | materials | at the table |
-| Foresight | p. 147: advantage on attacks, checks and saves; attacks on you at disadvantage; no surprise | p. 134: D20 Tests | Advantage on the target's sheet, attackers at disadvantage | spells_high | **fixed** |
+| Foresight | p. 147: advantage on attacks, checks and saves; attacks on you at disadvantage; no surprise | p. 134: D20 Tests | Advantage on the target's sheet, attackers at disadvantage. On the passive scores too; cast again, the last one ends (`once`; 2027-01-02) | spells_high, duet02_spells | **fixed** |
 | Gate | p. 148 | p. 135: Warlock too | The words; concentration, material |  | at the table |
 | Imprisonment | p. 156: WIS | p. 142: WIS | The words, its material; no save on the DM's card | materials | **missing**: No WIS save to the DM's card, nor which prison was chosen as what a failure does. [S · rare · save to the DM's card] |
 | Mass Heal | p. 163: 700 divided; ends blindness, deafness, diseases; not undead or constructs | p. 147: Poisoned too | `heal_to.gd pool_of`, `srd_spells.gd ENDS` | srd_duet_1223, srd_second | right |
 | Meteor Swarm | p. 164: four 40-ft spheres, 20d6 fire and 20d6 bludgeoning, half | p. 149: the same | Up to four points placed, each creature hit once, one roll. On a phone held upright: who's in it is ticked, once | spells_high, srd_damage | **fixed** |
 | Power Word Heal | — | p. 154: all hit points; five conditions; a Reaction to stand | All but the Reaction to stand | srd_second | right |
-| Power Word Kill | p. 170: 100 hit points or fewer dies | p. 154: else 12d12 psychic | The DM's card compares with 100: it dies, or 2014 nothing, 2024 the 12d12 (`ui/hit_card.gd _by_hp`); the caster isn't told its hit points | spells_high | **fixed** |
+| Power Word Kill | p. 170: 100 hit points or fewer dies | p. 154: else 12d12 psychic | The DM's card compares with 100: it dies, or 2014 nothing, 2024 the 12d12 (`ui/hit_card.gd _by_hp`); the caster isn't told its hit points. A monster's 2024 one on a player: their hit points against 100, said on the DM's card (`ui/dm_cast.gd cast`; 2027-01-02) | spells_high, monster_cast | **fixed** |
 | Prismatic Wall | p. 171: 10d6 a layer | p. 155: 12d6; Bard too | The five damage layers, half on a save; indigo, violet and the CON save near it are words | srd_duet_1223, review5 | **partly**: The five damage layers work; indigo (Restrained, then stone by three saves) and violet (Blinded, then another plane) can't be picked, and the CON save or Blinded for being within 20 ft isn't asked. The wall isn't drawn. [M · rare] |
 | Shapechange | p. 178: the form's hit points | p. 161: temporary hit points | The words; concentration | srd_fixes | at the table |
 | Storm of Vengeance | p. 183: 360 ft; 1d6 acid on turn 2; Deafened 5 minutes | p. 165: 300 ft; 4d6 acid; Deafened for the spell | `srd_spells.gd SECOND`, `in_app.json` | srd_second, srd_area | right |

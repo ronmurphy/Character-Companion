@@ -988,13 +988,18 @@ static func rest(ch: Dictionary, long: bool) -> void:
 static func _nights(r: Dictionary) -> int:
 	return int(U.num(r.get("nights", 1 if r.get("slept", false) else 0)))
 
-# You attacked, cast a spell or dealt damage: Invisibility that ends on it ends. Names ended.
+# You attacked, cast a spell or dealt damage: Invisibility that ends on it ends. Names ended. Whoever concentrates on it
+# (you, a friend) stops, when nobody else has it: core/table_net.gd _broke_watch. Not on Mislead: its double stays.
+static var broke_from := []  # [[ch, their device ("": ch's own), the spell, what]…], not told yet
 static func broken_by(ch: Dictionary, what: String) -> Array:
 	var gone := all_on(ch).filter(func(r): return what in (entry_of(ch, r).get("breaks", []) as Array))
 	if gone.is_empty():
 		return []
 	_put(ch, all_on(ch).filter(func(r): return not (r in gone)))
 	_conds_after(ch, gone)
+	for r in gone:
+		if str(r.get("conc", "")) != "" and str(r.conc) != "Mislead":
+			broke_from.append([ch, str(r.get("from", "")), str(r.conc), what])
 	return gone.map(func(r): return str(r.name))
 
 # ---------- what they do while on ----------

@@ -1849,8 +1849,15 @@ func _zone_shape(e: Dictionary, ed: String) -> Dictionary:
 	var Area = load("res://core/area.gd")
 	return Area.walled(Area.from_entry(e), Walls.sight_walls(host_rec(), "burst"), grid_feet(), Vector2(float(e.fc), float(e.fr)) if e.has("fc") and e.has("fr") else null, false, Area.goes_round(load("res://core/srd_spells.gd").find(str(e.get("name", "")), ed)))
 
-func _in_zone(tk: Dictionary, a: Dictionary) -> bool:
+# whole: "completely within the cloud", every square of a big one (2014's Stinking Cloud; 2024: "starts its turn in").
+func _in_zone(tk: Dictionary, a: Dictionary, whole := false) -> bool:
+	if whole and tk.has("c"):
+		var n := Monsters.squares(Monsters.token_size(tk))
+		return load("res://core/area.gd").in_area(range(n * n).map(func(i): return {"c": int(tk.c) + i % n, "r": int(tk.r) + i / n}), a, grid_feet(), func(_x): return 1).size() == n * n
 	return not load("res://core/area.gd").in_area([tk], a, grid_feet(), func(x): return Monsters.squares(Monsters.token_size(x))).is_empty()
+
+func _wholly(spell: String, r: Dictionary) -> bool:
+	return spell == "Stinking Cloud" and str(r.get("ed", "2014")) == "2014"
 
 func _conc_of(dev: String) -> String:
 	for x in fight.get("list", []):
@@ -2022,7 +2029,7 @@ func _zones_turn(id: String) -> void:
 		var r: Dictionary = z.of.get(id, {})
 		if (z.area as Dictionary).is_empty():
 			z.of.erase(id)
-		elif not tk.is_empty() and not _in_zone(tk, z.area):
+		elif not tk.is_empty() and not _in_zone(tk, z.area, _wholly(str(z.spell), r if not r.is_empty() else (z.of.values()[0] if z.of.size() else U.dg(z, "ask")))):
 			continue
 		elif r.is_empty():  # come in since
 			r = (z.of.values()[0] if z.of.size() else z.ask.merged({"dev": z.dev, "save": true, "crit": false, "nofx": true}) as Dictionary).merged({"to_id": id, "to": str(tk.get("name", ""))}, true)
@@ -3290,7 +3297,7 @@ func send_buff(to_dev: String, rec: Dictionary) -> void:
 		_held_keep()
 	_route(to_dev, {"t": "buff", "rec": rec})
 
-# One with no concentration, not cast after all (Dust of Disappearance, undone): off their sheet too.
+# One with no concentration, not cast after all (Dust of Disappearance, undone) or cast again ("once"): off their sheet too.
 func take_back_buff(to_dev: String, name: String) -> void:
 	if to_dev != "":
 		_route(to_dev, {"t": "buff_end", "spell": name, "undo": true})
@@ -3352,7 +3359,10 @@ func dispelled(held: Array) -> void:
 
 # Dispel Magic ended my concentration spell on somebody: "the spell ends", so I stop concentrating, unless it's still on
 # another one: a player, me, a creature it holds, or one only the DM counts (state.concMore: ui/sheet.gd _buff_cast).
-func _conc_empty(spell: String, who: String) -> void:
+# why: what the one it was on did that ended it (Invisibility: BROKE), "" a Dispel Magic.
+const BROKE := {"attack": "attacked", "cast": "cast a spell", "damage": "dealt damage"}
+
+func _conc_empty(spell: String, who: String, why := "") -> void:
 	var Play = load("res://core/play.gd")
 	if Play.concentration(ch) != spell or _buff_sent.has(spell) or str(Play._state(ch).get("concMore", "")) == spell \
 			or load("res://core/item_play.gd").records(ch).any(func(r): return str(r.get("conc", "")) == spell and str(r.get("from", "")) == "") \
@@ -3362,6 +3372,9 @@ func _conc_empty(spell: String, who: String) -> void:
 	_saved()
 	if is_inside_tree():
 		_tell_sheets(0)
+	if BROKE.has(why):
+		say("buff", "Your %s ended as %s %s: you stopped concentrating on it." % [spell, who if who != "" else "you", BROKE[why]], 8.0)
+		return
 	say("buff", "Dispel Magic ended your %s%s: you stopped concentrating on it." % [spell, " on " + who if who != "" else ""], 8.0)
 
 func _dispel_tok_in(d: Dictionary) -> void:
@@ -3443,6 +3456,19 @@ func _held_back(now: String) -> void:
 			for dev in held_on[spell]:
 				_route(str(dev), {"t": "buff_end", "spell": str(spell)})
 	_held_keep()
+
+# An Invisibility this character broke (core/item_play.gd broken_by): their own, or a friend's, whose device hears it.
+func _broke_watch() -> void:
+	var IP = load("res://core/item_play.gd")
+	if IP.broke_from.is_empty() or is_dm_profile(ch):
+		return
+	var mine: Array = IP.broke_from.filter(func(b): return is_same(b[0], ch))
+	IP.broke_from = IP.broke_from.filter(func(b): return not is_same(b[0], ch)).slice(-20)
+	for b in mine:
+		if b[1] == "":
+			_conc_empty(b[2], "", b[3])
+		else:
+			_route(b[1], {"t": "buff_gone", "spell": b[2], "why": b[3]})
 
 func _conc_watch() -> void:
 	if ch.is_empty() or is_dm_profile(ch):
@@ -3909,7 +3935,7 @@ func _combat_in(from: String, m: Dictionary) -> void:
 				var tired: String = load("res://core/item_play.gd").lethargy(ch)
 				if load("res://core/item_play.gd").records(ch).any(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("name", "")) == str(gone[0])):
 					return  # another caster's is still on (two clerics' Bless)
-				say("buff", "%s ended%s.%s" % [str(gone[0]), "" if str(gone[0]) == "Warding Bond" else ": its caster stopped concentrating", (" %s: you can't move or act until your next turn is over." % tired) if tired != "" else ""], 8.0 if tired != "" else 6.0)
+				say("buff", "%s ended%s.%s" % [str(gone[0]), "" if str(gone[0]) == "Warding Bond" or m.get("undo", false) == true else ": its caster stopped concentrating", (" %s: you can't move or act until your next turn is over." % tired) if tired != "" else ""], 8.0 if tired != "" else 6.0)
 		"hit":
 			# From the DM; or a player's area spell that caught this one (ui/area_place.gd), whose
 			# save this device rolls (take_hit).
@@ -3933,7 +3959,7 @@ func _combat_in(from: String, m: Dictionary) -> void:
 					_tell_sheets(0)
 				say("buff", "Your %s was used, so it's over." % sp_u, 6.0)
 		"buff_gone":
-			# A Dispel Magic ended my spell on that player (dispelled).
+			# A Dispel Magic ended my spell on that player (dispelled), or they did (_broke_watch).
 			var sp_g := str(m.get("spell", "")).substr(0, 60)
 			_held_back(str(load("res://core/play.gd").concentration(ch)))  # (this app was opened again, and it waited for that)
 			if _buff_sent.get(sp_g) is Dictionary:
@@ -3942,7 +3968,7 @@ func _combat_in(from: String, m: Dictionary) -> void:
 					_buff_sent.erase(sp_g)
 				_held_keep()
 				var whose: Array = players().filter(func(p): return str(p.get("id", "")) == from)
-				_conc_empty(sp_g, str(whose[0].name) if whose.size() else "them")
+				_conc_empty(sp_g, str(whose[0].name) if whose.size() else "them", str(m.get("why", "")))
 		"buff_tok":
 			# The DM: a player's Beacon of Hope on a creature (send_buff_token).
 			if is_dm() and m.get("b") is Dictionary:
@@ -4411,7 +4437,7 @@ func _turn_saves_go() -> void:
 		next["asked"] = true
 		_turn_saves.append(next)
 		var conds := Array(str(h.get("cond_fail", "")).split(", ", false)).filter(func(c): return c != "Prone")
-		if not _in_zone(me, a) or (conds.size() and conds.all(_caught_by.bind(str(h.get("attack", ""))))):  # out of it, or caught in it already (Web)
+		if not _in_zone(me, a, _wholly(str(h.get("attack", "")), h)) or (conds.size() and conds.all(_caught_by.bind(str(h.get("attack", ""))))):  # out of it, or caught in it already (Web)
 			if h.get("asked", false) != true:
 				log_put({"id": str(h.id), "k": "hit", "undone": true, "skipped": true, "why": "Not in it as their turn started"})
 			continue
@@ -9751,6 +9777,12 @@ func _grow_turns() -> void:
 	var changed: bool = over and Sp.grow_turn(ch, _grow_key, true)
 	if over or mine != "":
 		_blink_turn(over)
+	# 2014's True Strike: for your first attack "on your next turn", which is over.
+	var Play = load("res://core/play.gd")
+	var strike := U.dg(ch.get("state"), "strikeAt")
+	if over and Play.concentration(ch) == "True Strike" and str(strike.get("fight", "")) == _grow_key.get_slice("/", 0) and int(strike.get("round", 0)) < int(_grow_key.get_slice("/", 1)):
+		Play.end_concentration(ch)
+		changed = true
 	_grow_key = mine
 	if mine != "" and Sp.grow_turn(ch, mine, false):
 		changed = true  # the DM's Undo of a Next: the same turn again
@@ -12989,6 +13021,7 @@ func _process(_d: float) -> void:
 	_spirited_tick()
 	_mon_aura_tick()
 	_spell_walls_tick(now0)
+	_broke_watch()
 	if role != "":
 		_check_me()
 		_check_sheet()

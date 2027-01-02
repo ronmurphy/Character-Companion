@@ -3207,11 +3207,12 @@ func ready_spell(i: int, at_level := 0, pact := false) -> void:
 	net.turn["ready"] = "spell"
 	net.turn["ready_spent"] = spent
 	net.spell_cast(info)
-	ItemPlay.broken_by(ch, "cast")
+	var gives := _cast_ends(sp)
 	var was := Play.concentrate(ch, str(sp.name) + Play.HELD, _fight_id(), got)
 	var lines := [["Held until your next turn starts, by concentration. When what you wait for happens: Cast it now, with your reaction.", t.text]]
 	if info.slot:
 		lines.append(["Its level %d slot is spent, used or not." % got, t.text2])
+	lines.append_array(gives)
 	if was != "":
 		lines.append(["%s ends: holding a readied spell takes your concentration" % was, t.text2])
 	_changed()
@@ -3935,6 +3936,14 @@ func _spoke(sp: Dictionary) -> bool:
 	_heard = Hide.rec(ch)
 	Hide.stop(ch)
 	return true
+
+# What casting it ends, done and in words: hiding, an Invisibility (a ritual's, one readied; _cast says its own).
+func _cast_ends(sp: Dictionary) -> Array:
+	var out := [["Its words give you away: you're not hidden any more", t.text2]] if _spoke(sp) else []
+	var unseen := ItemPlay.broken_by(ch, "cast")
+	if unseen.size():
+		out.append(["Casting ends your %s" % " and ".join(unseen) + (": you're visible" if unseen != ["Sanctuary"] else ""), t.text2])
+	return out
 
 func _unspoke() -> void:
 	var back := _broke + ([_heard] if not _heard.is_empty() else [])
@@ -4831,7 +4840,7 @@ func move_mark() -> void:
 	var reach := 90
 	for sp in s.spells:
 		if str(sp.name) == conc:
-			reach = TargetPick.spell_reach(sp)
+			reach = HealPick.reach_of(sp)  # (TargetPick.spell_reach: -1, no question of the cast's)
 	var was := SrdSpells.mark_of(ch, conc)
 	var netb = _table()
 	# Moved (nobody marked yet: the cast's own pick, still to come): "if the target drops to 0 hit points", for the bonus
@@ -8852,7 +8861,9 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			ch.spells[i].erase("lastType")  # its type (Forbiddance) is this casting's: asked as it's rolled
 			if Play.concentration(ch) != str(sp.name):
 				SrdSpells.start_later(ch, str(sp.name))
-		if used_up.size() or held != "" or rlater:
+		var gives := _cast_ends(sp)
+		rl.append_array(gives.map(func(x): return str(x[0]) + "."))
+		if used_up.size() or held != "" or rlater or gives.size():
 			_changed()  # saved, then the sheet drawn again: before the message, which it would take away
 		_toast(sp.name + " · ritual", " ".join(rl), "")
 		if SrdSpells.DCS.has(str(sp.name)):
@@ -9111,12 +9122,12 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	elif heal_to.size() and not InApp.buff_of(str(sp.name), _rules()).is_empty():  # Regenerate: on whoever it heals
 		buff_ans = {"targets": heal_to.map(func(x): return (x as Dictionary).duplicate())}
 	elif Play.can_cast(ch, i, at_level) and is_inside_tree():
-		buff_ans = await _buff_ask(i, sp, at_level, 1 if twin14 else (int(InApp.buff_of(str(sp.name), _rules()).get("up", 0)) if twin24 else 0))
+		buff_ans = await _buff_ask(i, sp, _cast_level(i, at_level), 1 if twin14 else (int(InApp.buff_of(str(sp.name), _rules()).get("up", 0)) if twin24 else 0))
 		if buff_ans.has("cancel"):
 			return
 		if buff_ans.has("targets"):
 			var bf := InApp.buff_of(str(sp.name), _rules())
-			twin_of = [(buff_ans.targets as Array).size(), int(bf.get("who", 1)) + int(bf.get("up", 0)) * maxi(0, at_level - int(sp.level))]
+			twin_of = [(buff_ans.targets as Array).size(), int(bf.get("who", 1)) + int(bf.get("up", 0)) * maxi(0, _cast_level(i, at_level) - int(sp.level))]
 		i = _spell_again(i, sp)
 		if i < 0:
 			return
@@ -9129,14 +9140,24 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# you (Fear's 30-ft cone: that far), so the condition goes to the one picked now, not the last one
 	# aimed at. Placed on the map (Web): those in it.
 	var sc_more := []  # the creatures after the first (a higher slot's: _aim_more)
+	var by_who: bool = buff_ans.has("targets") and InApp.buff_of(str(sp.name), _rules()).get("foe", false) == true
+	var foes := []  # by_who: the ones picked who make its save
 	if tick_on:
 		at = " → " + ", ".join(ticked.map(func(x): return str(x.name))) if ticked.size() else ""
+	elif by_who:
+		# Levitate, Polymorph, Resilient Sphere: "an unwilling creature" saves, a friend doesn't (an NPC's token is taken as a
+		# friend's, as Enlarge's). Someone not on the map: the save in words.
+		foes = (buff_ans.targets as Array).filter(func(x): return str(x.get("kind", "")) == "token" and str(U.dg(x, "tk").get("npc", "")) == "").map(func(x): return x.tk)
+		at = " → " + ", ".join(foes.map(func(x): return str(x.name))) if foes.size() else ""
+		sc_on = sc_on and (foes.size() > 0 or (buff_ans.targets as Array).any(func(x): return str(x.get("kind", "")) == "other"))
 	elif Play.can_cast(ch, i, at_level) and not place.has("origin") and (hurled or not buff_ans.has("targets")) and (when in ["", "again"] or sc_on):  # (Sanctuary's ward: who it's for is picked already; a hurled flame's "on you" is its light)
 		var reach := TargetPick.spell_reach(sp)
 		if reach <= 0 and smite_spell(sp):
 			reach = _melee_reach() if _rules() != "2024" else _weapon_reach(false)  # (2024's go with a thrown melee weapon's hit too)
 		if reach <= 0 and sp.get("attack") == "melee":
 			reach = 5  # Vampiric Touch: range Self, "a creature within your reach" (a glaive's Reach is its own attacks')
+		if str(sp.name) == "True Strike":
+			reach = 30  # 2014's: "a target in range", with no attack, damage or save to tell spell_reach
 		if str(sp.name) == "Magic Circle":
 			reach = 0  # a circle on the ground: its save is for one that tries to teleport through
 		if reach <= 0 and sc_on:
@@ -9276,7 +9297,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# Heightened Spell: which of them saves at disadvantage; Transmuted Spell: into which type.
 	var heavy := []  # [id, name]
 	if "Heightened" in meta and (when in ["", "again"] or sc_on):
-		var hk := await _heavy_ask(sp, place, swarm, ticked, sc_more + leap_to, at != "", sc.get("not_me", false) == true)
+		var hk := await _heavy_ask(sp, place, swarm, foes if by_who else ticked, sc_more + leap_to, at != "", sc.get("not_me", false) == true)
 		if hk.has("cancel"):
 			return
 		heavy = hk.get("to", [])
@@ -9376,6 +9397,8 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	var unseen := ItemPlay.broken_by(ch, "cast") if not pw else []  # casting ends a Potion of Invisibility (and 2014's ring)
 	var still_on := ItemPlay.all_on(ch).map(func(x): return str(x.get("key", "")))
 	_broke = on_me.filter(func(x): return not (str(x.get("key", "")) in still_on)) if unseen.size() else []
+	var let_go := ItemPlay.broke_from  # whoever concentrates on it hears once this cast can't be taken back, and has its own targets (below)
+	ItemPlay.broke_from = []
 	# The turn strip: a bonus-action spell uses the bonus action, a reaction one the reaction, else the action.
 	# Quickened: the bonus action, and the action stays free (#15).
 	var ct := "1 bonus action" if quick else str(sp.get("castingTime", "")).to_lower().get_slice(" or ", 0)
@@ -9807,6 +9830,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		ItemPlay.broken_by(ch, "hurl")  # one lit before: "ends if you cast it again"
 	else:
 		lines.append_array(await _buff_cast(_spell_again(i, sp), sp, got, buff_ans))  # what it does to its targets (data/in_app.json "buff")
+	ItemPlay.broke_from.append_array(let_go)
 	if SrdSpells.called(str(sp.name)) == "Goodberry":
 		var had = U.ag(ch, "items").filter(func(it): return it is Dictionary and str(it.get("name", "")) == "Goodberry")
 		if had.size():
@@ -9828,7 +9852,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 	# a lasting one (Divine Favor in 5.2) stays on until it's ended or this fight is over.
 	var tg := SrdSpells.tags(ch, str(sp.name))
 	if "mark" in tg:
-		var who := await _pick_mark(str(sp.name), TargetPick.spell_reach(sp))
+		var who := await _pick_mark(str(sp.name), HealPick.reach_of(sp))
 		if who != "":
 			lines.append(["Marked: " + who, t.accent])
 		if who != "" and SrdSpells.called(str(sp.name)) == "Hex":
@@ -9885,7 +9909,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 			if fp != "":
 				sc["fail"] = fp
 		var sc_hid := _sightless()
-		var sc_names: Array = (_save_cond_to(place) + sc_more).filter(func(tk): return not sc_hid.call(tk)).map(func(tk): return str(tk.get("name", "")))
+		var sc_names: Array = (foes if by_who else _save_cond_to(place) + sc_more).filter(func(tk): return not sc_hid.call(tk)).map(func(tk): return str(tk.get("name", "")))
 		if sc.get("no_save", false) == true:
 			lines.append(["%s%s (no save: the DM's card has it)" % [", ".join(sc_names) + ": " if sc_names.size() else "", _sc_words(sc, sc_conds)], t.text2])
 		elif sc_conds.size() and sc_names.size():
@@ -10043,7 +10067,7 @@ func _cast(i: int, at_level: int, ritual := false, quick := false, pact := false
 		var sc_x := _sc_how(sp, sc, sc_conds)
 		if place.has("origin"):
 			_send_area(sp, place, 0, str(U.orv(U.dg(sp.computed, "damage").get("type"), "")).to_lower(), sc_x.merged({"save_only": true}), when == "later", later_dice)
-		for tk in (_save_cond_to(place) if not place.has("origin") else []) + sc_more:
+		for tk in foes if by_who else (_save_cond_to(place) if not place.has("origin") else []) + sc_more:
 			_send_attack(str(sp.name), null, false, 0, "", sc_x.has("save_ab"), sc_x.merged({"aim": tk}))  # a row each on the DM's card
 	# 2014 Contagion: an attack with no damage, and on a hit "a disease of your choice", on the DM's card (the read of
 	# 2026-12-25: the to-hit was rolled and nothing went).
@@ -11635,6 +11659,13 @@ func _buff_cast(i: int, sp: Dictionary, got: int, ans := {}) -> Array:
 	var others := []
 	if fx.get("bond", false) and net != null:
 		net.bond_over()  # cast again: the last one ends
+	if fx.get("once", false):  # "ends early if you cast it again", with no concentration to tell them by
+		ItemPlay.end_spell(ch, str(sp.name), "", true)
+		var made := U.dg(Play._state(ch), "madeOn")
+		for dev in U.ag(made, str(sp.name)) if net != null else []:
+			net.take_back_buff(str(dev), str(sp.name))
+		made[str(sp.name)] = targets.filter(func(x): return str(x.get("kind", "")) == "player").map(func(x): return str(x.get("id", "")))
+		Play._state(ch)["madeOn"] = made
 	var form: Dictionary = U.dg(U.dg(fx, "choose"), choose)
 	if str(rec.conc) != "":  # on one with no sheet here too (core/table_net.gd _conc_empty)
 		Play._state(ch)["concMore"] = str(rec.conc) if targets.any(func(x): return not str(x.get("kind", "")) in ["me", "player"]) else ""
@@ -11678,6 +11709,8 @@ func _buff_cast(i: int, sp: Dictionary, got: int, ans := {}) -> Array:
 			_:
 				if fx.get("heal_max", false) and str(tg.get("kind", "")) == "token" and net != null and str(net.role) != "" and net.send_buff_token(str(tg.get("id", "")), str(sp.name), rounds):
 					out.append(["On %s: the DM's screen counts it" % str(tg.get("name", "")), t.success])
+				elif fx.get("foe", false) == true and str(tg.get("kind", "")) == "token" and str(U.dg(tg, "tk").get("npc", "")) == "":
+					pass  # its save goes with the cast (_cast, foes)
 				elif form.has("foe") and str(tg.get("kind", "")) == "token" and str(U.dg(tg, "tk").get("npc", "")) == "":
 					# An unwilling creature: its CON save on the DM's card. (An NPC's token is taken as a friend's.)
 					var what := choose.to_lower() + "d"

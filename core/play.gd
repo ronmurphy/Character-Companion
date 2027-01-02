@@ -1734,6 +1734,8 @@ static func _spell_time(ch: Dictionary, spell: String, level: int) -> Array:
 			break
 	if Metamagic.extended(ch, spell):  # Extended Spell: twice as long, a day at most
 		n = maxi(n, mini(n * 2, Metamagic.DAY))
+	if spell == "True Strike" and n == 1:
+		n = 2  # 2014's "up to 1 round" is for an attack on your next turn: it lasts into it (core/table_net.gd _grow_turns ends it)
 	return [n, known]
 
 # The longest a spell's concentration lasts with a slot of `level`, in rounds, from its higher-level
@@ -2227,6 +2229,10 @@ static func set_equipped(ch: Dictionary, id: String, on: bool) -> Array:
 					and (str(o.armor.get("type", "")) == "shield") == sh:
 				o["equipped"] = false
 				off.append(str(o.get("name", "")))
+		if not sh:  # "ends if the target dons armor" (both years), for good
+			var mage := ItemPlay.all_on(ch).filter(func(r): return str(r.get("kind", "")) == "spell" and str(r.get("name", "")) == "Mage Armor")
+			if mage.size():
+				ItemPlay.end_these(ch, mage)
 	worn_sync(ch)
 	return off
 
@@ -3461,7 +3467,7 @@ static func d20_effects(ch: Dictionary, kind: String, ab := "", extra := "", mor
 	var adv := []
 	var dis := []
 	var skip: Array = U.ag(_state(ch), "skipOnce")
-	var conds := conditions(ch).filter(func(c): return not (c in skip) and aura_no(ch, c) == "")
+	var conds := conditions(ch).filter(func(c): return not (c in skip) and immune_to(ch, c) == "")  # (immune since: it stays on the sheet and does nothing, both years)
 	if kind == "init":
 		kind = "check"
 		ab = "dex"
