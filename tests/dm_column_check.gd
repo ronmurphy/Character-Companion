@@ -846,6 +846,8 @@ func _charge(net, mv: Control) -> void:
 		if not st.get("send", {}).get("miss", false):
 			break
 		boar.c = 0
+		mv.monster_turn.moved = 0  # its feet back too, or the next try stands still (a natural 1 failed the check, 2027-01-02)
+		mv.monster_turn["extra"] = 0
 		mv.trail_reset(boar)
 	var c: Dictionary = st.get("charge", {})
 	var send: Dictionary = st.get("send", {})
