@@ -454,6 +454,41 @@ func _bar() -> void:
 	await frames(6)
 	var box := func() -> Rect2: return sh._lift.get_child(0).get_global_rect()
 	ok("a card open as your turn begins: above the bar and the order", box.call().end.y <= ui._tracker.get_global_rect().position.y, [box.call(), ui._tracker.get_global_rect()])
+	# The Reaction tile first thing on your turn, to set one up (Friday's game, 2027-01-01): it says how it goes, and marks nothing.
+	var tile := func() -> Control:
+		for l in ui._strip.find_children("*", "Label", true, false):
+			if str(l.text).to_lower() == "reaction":
+				var c: Node = l.get_parent()
+				while c != ui._strip and c.gui_input.get_connections().is_empty():
+					c = c.get_parent()
+				return c
+		return null
+	var ban: Control = load("res://ui/table_banner.gd").new()
+	root.add_child(ban)
+	net.reaction_used = false
+	press(tile.call())
+	await frames(4)
+	ok("Reaction, Ready, tapped: nothing to react to yet, and it's still ready", not net.reaction_used and str(net.alert.get("kind", "")) == "react" and str(net.alert.get("text", "")).begins_with("Nothing to react to yet"), net.alert)
+	var mine = ban.find_child("ReactUsed", true, false)
+	ok("…with a button for one the app didn't see", mine != null)
+	press(mine)
+	await frames(4)
+	ok("…tapped: used, the message gone", net.reaction_used and net.alert.is_empty(), net.alert)
+	press(tile.call())
+	await frames(4)
+	ok("Reaction, Used, tapped: given back, no message", not net.reaction_used and net.alert.is_empty(), net.alert)
+	net.turn = {"key": "f5:%d" % int(net.fight.round), "did": ["Ready"], "ready": "attack"}
+	net.fight.cur = "g1"
+	net.fight_changed.emit()
+	await frames(4)
+	ui._react_tap()
+	ok("…an action readied: it says what the reaction waits for", net.readied() and str(net.alert.get("text", "")).begins_with("You have an action readied") and not net.reaction_used, [net.turn, net.alert])
+	net.dismiss()
+	net.turn = {}
+	ban.queue_free()
+	net.fight.cur = "p1"
+	net.fight_changed.emit()
+	await frames(4)
 	# Surprised: nothing to fold.
 	Fight.entry(net.fight, "p1")["surp"] = "2014"
 	net.fight_changed.emit()
