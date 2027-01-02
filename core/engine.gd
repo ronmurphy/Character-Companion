@@ -176,21 +176,22 @@ static func _speed_on(ch: Dictionary, m: Dictionary, armor, shield) -> bool:
 		return armor == null or str(armor.armor.get("type")) != "heavy"
 	return true
 
-# A speed after Exhaustion (Duet's SRD check, 2026-12-17): 2014 level 2, speed halved (level 5's 0 is
-# core/play.gd speed_zero); 2024, 5 ft. less a level (SRD 5.1 and 5.2). Your own and a beast's.
 # What _exhausted takes off, in words.
 static func slow_why(ch: Dictionary) -> String:
 	var out := []
 	var exh := exhaustion_of(ch)
 	if exh > 0 and (exh >= 2 or Edition.is_2024(ch)):
 		out.append("Exhaustion %d" % exh)
-	if U.dg(ch, "state").get("spirited", false) == true:
+	var free: bool = ItemPlay.free_of(ch) != ""  # Freedom of Movement: magic can't slow them
+	if U.dg(ch, "state").get("spirited", false) == true and not free:
 		out.append("Spirit Guardians")
 	for c in Lasting.of(U.ag(U.dg(ch, "state"), "conditions")):
-		if c in [Lasting.SLOWED, Lasting.HALF, Lasting.CHILLED]:
+		if c == Lasting.HALF or (c in [Lasting.SLOWED, Lasting.CHILLED] and not free):
 			out.append(str(c))
 	return " and ".join(out)
 
+# A speed after Exhaustion (Duet's SRD check, 2026-12-17): 2014 level 2, speed halved (level 5's 0 is
+# core/play.gd speed_zero); 2024, 5 ft. less a level (SRD 5.1 and 5.2). Your own and a beast's.
 static func _exhausted(ch: Dictionary, v: float) -> float:
 	var exh := exhaustion_of(ch)
 	var y24 := Edition.is_2024(ch)

@@ -38,6 +38,8 @@ static func squares(rec: Dictionary, toks: Array, tk: Dictionary, ft: int, eyes:
 	var lights := []
 	if dark and base != "day":
 		lights = load("res://ui/fx/map_shade.gd").light_list(rec, toks, float(feet), how.get("dm", false) == true)
+		# Only the lights that reach here, as Sight.light_at: with 200 of them a token's step took 0.3 s (the review, 2027-01-01).
+		lights = lights.filter(func(l): return l.at.distance_to(l.at.clamp(from, to)) <= maxf(float(l.bright), float(l.dim)) + 1.0)
 	var veils: Array = Veils.of(rec) if dark else []
 	var seen = rec.get("seen")
 	var key := [at, side, n, across, down, walls.hash(), base, lights.hash(), dark, eyes, how.get("blind", false), veils.hash(), veils.map(func(v): return Veils.at_of(v, toks)),
@@ -80,6 +82,6 @@ static func monster(net, rec: Dictionary, toks: Array, tk: Dictionary, ft: int) 
 	var e: Dictionary = load("res://core/fight.gd").entry(net.fight, str(tk.get("id", ""))) if net != null and net.fight is Dictionary else {}
 	return squares(rec, toks, tk, ft, Sight.of_tok(net, tk), {"dm": true, "dark": Sight.on(net), "blind": (e.get("conds", []) as Array).any(func(c): return str(c.get("n", "")) == "Blinded")})
 
-# What a player reads who picked a square they don't see.
+# What a player reads who picked a square they don't see. Beside it there's always a way on: to walk there, or let it go.
 static func said(what: String) -> String:
 	return "You can't see that square: %s only takes you where you can see." % what

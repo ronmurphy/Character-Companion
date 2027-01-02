@@ -3553,7 +3553,18 @@ func _drop(tk: Dictionary, to: Vector2i) -> void:
 		hop = token_jump_now()
 	var blind_hop: bool = hop.get("sight", false) and to != was and Fight.squares_between(was, to) * MP.feet(current()) <= int(hop.ft) and not landing(tk, hop).has(to)
 	if blind_hop and tk.get("me", false) and not _dm_here():
-		map_note(Landing.said(str(hop.what)), Callable(), 4.0)
+		# It goes on waiting for another square, and never holds their own feet (the review, 2027-01-01: in the dark, with no
+		# square in sight, every drop was sent back till the turn was over).
+		var nj = TableNet.running(get_tree())
+		var id := str(tk.get("id", ""))
+		var walks: bool = nj.act_block("move") == ""
+		map_note(Landing.said(str(hop.what)), func():
+			nj.jump_done()
+			var i := _token_index(id)
+			if walks and i >= 0:
+				_drop(_tokens()[i], to)
+			_canvas.queue_redraw()
+			mark_3d_dirty(), 10.0, "Walk there" if walks else "Let it go")
 		_canvas.queue_redraw()
 		return
 	if _wall_stops(tk, was, to):

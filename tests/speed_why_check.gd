@@ -95,6 +95,16 @@ func _run() -> void:
 	plain.speeds = {"walk": 25, "fly": 0, "swim": 0, "climb": 0, "burrow": 0}
 	ImportPDF._fit(plain, none, {}, [], warn)
 	ok("…one with nothing in the way: as printed", int(plain.speeds.walk) == 25 and warn.is_empty())
+	# The coins' weight is decided before the speed is fitted: 50 lb of gear, 600 gp, coins left out on D&D Beyond.
+	var rich := hero("2014")
+	rich.speeds = {"walk": 30, "fly": 0, "swim": 0, "climb": 0, "burrow": 0}
+	rich["gearRules"] = {"encumbrance": "variant", "coinWeight": true}
+	rich["currency"] = {"cp": 0, "sp": 0, "ep": 0, "gp": 600, "pp": 0}
+	rich.items.append({"id": "r", "name": "Rope", "quantity": 1, "weight": 50, "equipped": false})
+	ImportPDF._fit(rich, none, {"carried": 50.0}, [], warn)
+	ok("a PDF with its coins left out of the weight: 30 as printed", walk(rich)[0] == 30 and int(rich.speeds.walk) == 30 and rich.gearRules.coinWeight == false and warn.is_empty(), [walk(rich), rich.speeds, rich.gearRules, warn])
+	# A walk slowed by exhaustion, under Freedom of Movement: only what really slows is named.
+	ok("nothing slows: no words for it", Rules.slow_why(hero("2014")) == "")
 	await process_frame
 	print("speed_why: %d failed" % failed)
 	quit(1 if failed else 0)

@@ -407,7 +407,18 @@ func _on_tap(at: Vector2i, tk: Dictionary) -> void:
 	# A wall spell in the way (core/spell_walls.gd): a solid one stops you, into any other a second tap goes.
 	var jp: Dictionary = net.jump_now()
 	if not go and not taken and at != from and jp.get("sight", false) and not net.is_dm() and Fight.squares_between(from, at) * MP.feet(net.host_rec()) <= int(jp.ft) and _can_stand(net, at, me):
-		net.say("walls", Landing.said(str(jp.what)), 4.0)  # …and it goes on waiting: another square can be tapped
+		# It goes on waiting: another square can be tapped. The same one again walks there, or lets it go off your turn.
+		var walks: bool = net.act_block("move") == ""
+		if _into != at:
+			_into = at
+			net.say("walls", Landing.said(str(jp.what)) + (" Tap there again to walk." if walks else " Tap there again to let it go."), 6.0)
+			return
+		_into = Vector2i(-1, -1)
+		net.jump_done()
+		_stop()
+		if walks:
+			_start(net, false)
+			_on_tap(at, tk)
 		return
 	var sw: Dictionary = SpellWalls.meets(net, net.host_rec(), from, at, _pic._span(me), not jp.is_empty() and not jp.get("walk", false), net.flying(Fight.turn_kit(net.ch, Rules.compute(net.ch)))) if go else {}
 	if sw.size() and (_into != at or sw.solid):

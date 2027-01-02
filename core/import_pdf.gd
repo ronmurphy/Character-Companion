@@ -813,17 +813,6 @@ static func _fit(ch: Dictionary, s: Dictionary, gear: Dictionary, spell_pages: A
 				i.equipped = false
 			ch["overrides"] = {"ac": s.ac}
 			warnings.append("AC %d: the app can't tell which armor makes it, so it's kept as it is." % s.ac)
-	# The speeds it prints have what D&D Beyond took off already (heavy armor without its Strength, the weight) and what it
-	# added (a monk's); the app does that itself, so their base is what comes to the printed ones (2027-01-01).
-	for k in ch.speeds:
-		var printed := int(ch.speeds[k])
-		var made := _speed_now(ch, k)
-		if printed <= 0 or made == printed:
-			continue
-		ch.speeds[k] = printed + printed - made
-		if int(ch.speeds[k]) < 0 or _speed_now(ch, k) != printed:
-			ch.speeds[k] = printed
-			warnings.append("%s speed %d ft. in the PDF: the app makes it %d." % [str(k).capitalize(), printed, _speed_now(ch, k)])
 	var r := Rules.compute(ch)
 	var pb: int = r.profBonus
 	for a in ABIL:
@@ -885,6 +874,18 @@ static func _fit(ch: Dictionary, s: Dictionary, gear: Dictionary, spell_pages: A
 		ch.gearRules.coinWeight = false
 		var without: float = Rules.carrying(ch, r.abilities.str.score).carried
 		ch.gearRules.coinWeight = absf(with_coins - gear.carried) <= absf(without - gear.carried)
+	# The speeds it prints have what D&D Beyond took off already (heavy armor without its Strength, the weight) and what it
+	# added (a monk's); the app does that itself, so their base is what comes to the printed ones (2027-01-01). Once it's
+	# known whether the coins weigh anything.
+	for k in ch.speeds:
+		var printed := int(ch.speeds[k])
+		var made := _speed_now(ch, k)
+		if printed <= 0 or made == printed:
+			continue
+		ch.speeds[k] = printed + printed - made
+		if int(ch.speeds[k]) < 0 or _speed_now(ch, k) != printed:
+			ch.speeds[k] = printed
+			warnings.append("%s speed %d ft. in the PDF: the app makes it %d." % [str(k).capitalize(), printed, _speed_now(ch, k)])
 	for a in s.attacks:
 		if a.name == "Unarmed Strike":
 			continue

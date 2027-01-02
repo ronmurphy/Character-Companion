@@ -8829,28 +8829,62 @@ func _still_up() -> bool:
 	var on: Array = load("res://core/play.gd").conditions(ch).map(func(n): return {"n": str(n)})
 	return not TurnDue.aloft(ch, turn) or TurnDue.drops({"conds": on}, Edition.of(ch)).is_empty()
 
+func _new_turn(key: String) -> Dictionary:
+	return {"key": key, "attacks": 0, "action": false, "bonus": false, "moved": 0, "dash": 0, "surge": false, "from": _my_square(), "mode": "walk", "did": [], "up": _still_up()}
+
 # The turn's record kept on the device: an app closed mid-turn (by Android, in another app; by hand) came back with every
 # attack, the bonus action and all its feet unused (game night, 2027-01-01). Written within a quarter of a second of
-# each change, read once as the app finds itself in that fight again, and only for the same character and fight.
+# each change, read once as the app starts, and put back in that fight, for that character.
+# What ends as your turn begins (the reaction, a Dodge) ends too when the turn came and went without this device: the
+# app closed or asleep, the DM's Next (the review, the same day).
 var _turn_kept := 0  # what was written last (its hash)
-var _turn_read := false
+var _turn_rec = null  # what the file had as the app started (null: not read yet), until it's put back
 var _turn_at := 0
+var _reacted_at := 0  # how many of my turns in this fight had begun as the reaction was used
 
 static func _turn_file() -> String:
 	return _fight_file().get_base_dir().path_join("cc-test-turn.dat" if _fight_file().begins_with(OS.get_cache_dir()) else "turn.dat")
+
+# How many of my turns in this fight have begun: the round, or one less while mine is still to come (the list is the turn
+# order). 0 before the first, or when I'm not in it.
+func _turns_begun() -> int:
+	var me := Fight.index_of(fight, str(my_entry().get("id", "-")))
+	var cur := Fight.index_of(fight, str(fight.get("cur", "")))
+	return 0 if me < 0 or cur < 0 else maxi(0, int(fight.get("round", 0)) - int(me > cur))
 
 func _turn_tick(now: int) -> void:
 	if as_dev != "" or now - _turn_at < 250:
 		return
 	_turn_at = now
-	if _turn_found():
+	if not in_fight():
+		return
+	if _turn_found() or _turn_missed():
 		turn_changed.emit()
 	_turn_keep()
 
+# My turn came and went with this device away: what ends as it begins is over. True when something was.
+func _turn_missed() -> bool:
+	if is_my_turn() or my_entry().is_empty():
+		return false
+	var n := _turns_begun()
+	var out := false
+	if _mine_here() and int(str(turn.key).get_slice(":", 1)) < n:
+		turn = _new_turn("%s:%d" % [str(fight.get("id", "")), n])  # (it began, and nothing was done in it)
+		out = true
+	if reaction_spent() and _reacted_at < n:
+		reaction_used = false
+		out = true
+	return out
+
+# The turn in memory is one of this fight's.
+func _mine_here() -> bool:
+	return str(turn.get("key", "")).begins_with(str(fight.get("id", "")) + ":")
+
 func _turn_keep() -> void:
-	if as_dev != "" or turn.is_empty() or not in_fight():
+	if as_dev != "" or not in_fight() or not (_mine_here() or reaction_spent()):
 		return
-	var h := [turn, reaction_used, _react_fight].hash()
+	var had := {"ch": str(ch.get("id", "")), "fight": str(fight.get("id", "")), "turn": turn if _mine_here() else {}, "reaction": reaction_spent(), "reacted_at": _reacted_at}
+	var h := had.hash()
 	if h == _turn_kept:
 		return
 	_turn_kept = h
@@ -8859,31 +8893,35 @@ func _turn_keep() -> void:
 	var fa := FileAccess.open(file + ".new", FileAccess.WRITE)
 	if fa == null:
 		return
-	fa.store_var({"ch": str(ch.get("id", "")), "fight": str(fight.get("id", "")), "turn": turn, "reaction": reaction_used, "react_fight": _react_fight})
+	fa.store_var(had)
 	fa.close()
 	DirAccess.rename_absolute(file + ".new", file)  # whole or not at all
 
-# True when this put it back.
+# True when this put it back. Another fight running (the party split): it waits for its own.
 func _turn_found() -> bool:
-	if _turn_read or as_dev != "" or not in_fight() or ch.is_empty():
+	if _turn_rec == null:
+		var fa := FileAccess.open(_turn_file(), FileAccess.READ) if as_dev == "" else null
+		var got = fa.get_var() if fa != null and fa.get_length() >= 8 else null
+		_turn_rec = got if got is Dictionary and got.get("turn") is Dictionary and (got.turn.is_empty() or got.turn.has_all(["key", "attacks", "action", "bonus", "moved", "dash", "from", "did"])) else {}
+	if _turn_rec.is_empty() or not in_fight() or str(_turn_rec.get("fight", "-")) != str(fight.get("id", "")) or str(_turn_rec.get("ch", "-")) != str(ch.get("id", "")) or my_entry().is_empty():
 		return false
-	_turn_read = true
-	var fa := FileAccess.open(_turn_file(), FileAccess.READ) if turn.is_empty() else null
-	if fa == null or fa.get_length() < 8:
-		return false
-	var had = fa.get_var()
-	if not (had is Dictionary and had.get("turn") is Dictionary) or str(had.get("ch", "")) != str(ch.get("id", "")) or str(had.get("fight", "-")) != str(fight.get("id", "")) \
-			or not str(had.turn.get("key", "")).begins_with(str(fight.get("id", "")) + ":") or not had.turn.has_all(["attacks", "action", "bonus", "moved", "dash", "from", "did"]):
-		return false
+	var had: Dictionary = _turn_rec
+	_turn_rec = {}
+	if _mine_here() or reaction_spent():
+		return false  # played on already
 	turn = had.turn
-	reaction_used = had.get("reaction", false) == true
-	_react_fight = str(had.get("react_fight", ""))
+	if had.get("reaction", false) == true:
+		reaction_used = true
+		_react_fight = str(fight.get("id", ""))
+		_reacted_at = int(had.get("reacted_at", 0))
+	_turn_missed()
 	return true
 
 func my_turn() -> Dictionary:
 	if not is_my_turn():
 		return {}
-	_turn_found()
+	if as_dev == "":
+		_turn_found()
 	var key := "%s:%d" % [str(fight.get("id", "")), int(fight.get("round", 0))]
 	if str(turn.get("key", "")) != key:
 		# Your last turn's key is kept on the character too: after the app restarts between turns the
@@ -8894,7 +8932,7 @@ func my_turn() -> Dictionary:
 		if ch.get("state") is Dictionary and st_was != key:
 			ch.state["turnAt"] = key
 			_saved()
-		turn = {"key": key, "attacks": 0, "action": false, "bonus": false, "moved": 0, "dash": 0, "surge": false, "from": _my_square(), "mode": "walk", "did": [], "up": _still_up()}
+		turn = _new_turn(key)
 		reaction_used = false
 		_steed_dodge_tick()  # its Dodge: "until the start of your next turn"
 		# A readied spell that wasn't used: held "up to the start of your next turn".
@@ -8945,6 +8983,7 @@ func free_walk_ft() -> int:
 func use_reaction(on: bool) -> void:
 	reaction_used = on
 	_react_fight = str(fight.get("id", "")) if fight is Dictionary else ""
+	_reacted_at = _turns_begun() if fight is Dictionary else 0
 	if on and is_inside_tree() and as_dev == "":
 		load("res://ui/hit_card.gd").ally_off(get_tree())  # nothing left to react with
 	turn_changed.emit()

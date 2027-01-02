@@ -54,6 +54,9 @@ func _squares() -> void:
 	got = on.call([], {"light": "dark", "lights": [{"at": [10.5, 5.5], "k": "candle"}]})
 	ok("…a candle down the hall: round it, yes, beside her, no", got.has(Vector2i(10, 5)) and not got.has(Vector2i(5, 5)), got.keys())
 	ok("…the DM's light switched off for the table: the dark doesn't count", on.call([], {"light": "dark"}, eyes, {}).size() == 155)
+	var lamps := range(200).map(func(i): return {"at": [120.5 + i, 5.5], "k": "torch"})
+	got = on.call([], {"light": "dark", "lights": [{"at": [10.5, 5.5], "k": "candle"}] + lamps})
+	ok("…200 torches far off change nothing", got.has(Vector2i(10, 5)) and not got.has(Vector2i(5, 5)), got.keys())
 	var fogged := {"fog": true, "rooms": [{"id": "r1", "pts": [[8, 0], [20, 0], [20, 20], [8, 20]], "shown": false}]}
 	got = on.call([], fogged)
 	ok("a room the DM hasn't shown: not there", got.has(Vector2i(7, 5)) and not got.has(Vector2i(9, 5)), got.keys())
@@ -106,6 +109,26 @@ func _maps() -> void:
 	var lit: Dictionary = v3._compute_active_reach(rec, net.table_tokens()).get("inside", {})
 	ok("…as it draws them", lit.has(Vector2i(10, 5)) and not lit.has(Vector2i(10, 8)) and not lit.has(Vector2i(6, 8)), lit.keys())
 	v3.queue_free()
+	# A way out of it: the note's button walks there instead, and with no square in sight her feet are still hers.
+	rec["light"] = "dark"
+	ok("in the dark: no square in sight", mv.landing(me, net.jump_now()).is_empty(), mv.landing(me, net.jump_now()).keys())
+	mv._drop(me, Vector2i(5, 5))
+	var walk: Array = mv._note_node.find_children("*", "Label", true, false).filter(func(l): return str(l.text) == "Walk there")
+	ok("…the note has a way to walk there", at.call(me) == Vector2i(6, 5) and walk.size() == 1, mv._note_node.find_children("*", "Label", true, false).map(func(l): return str(l.text)))
+	for l in walk:
+		var n: Node = l
+		while n != null and not (n is Control and n.gui_input.get_connections().size()):
+			n = n.get_parent()
+		for down in [true, false]:
+			var e := InputEventMouseButton.new()
+			e.button_index = MOUSE_BUTTON_LEFT
+			e.pressed = down
+			e.position = (n as Control).size / 2.0
+			n.gui_input.emit(e)
+	ok("…tapped: she walks, and the teleport is let go", at.call(me) == Vector2i(5, 5) and net.jump.is_empty(), [at.call(me), net.jump])
+	rec.erase("light")
+	me.c = 6
+	net.start_jump("Misty Step", 30)
 	mv._drop(me, Vector2i(10, 5))
 	ok("down the hall: there, and it's used", at.call(me) == Vector2i(10, 5) and net.jump.is_empty(), [at.call(me), net.jump])
 	me.c = 6
@@ -129,6 +152,15 @@ func _maps() -> void:
 	ok("…a tap round the corner: told why, still waiting for a square", at.call(me) == Vector2i(6, 5) and up._moving and not net.jump.is_empty() and str(net.alert.text).contains("You can't see that square"), [at.call(me), up._moving, net.alert])
 	up._on_tap(Vector2i(10, 5), {})
 	ok("…a lit one: there", at.call(me) == Vector2i(10, 5) and net.jump.is_empty(), [at.call(me), net.jump])
+	me.c = 6
+	net.start_jump("Misty Step", 30)
+	up._start(net, false)
+	up._on_tap(Vector2i(10, 6), {})
+	var first: bool = at.call(me) == Vector2i(6, 5) and not net.jump.is_empty() and str(net.alert.text).contains("Tap there again to walk")
+	up._on_tap(Vector2i(10, 6), {})
+	ok("…the same unseen square twice: she walks there, the teleport let go", first and at.call(me) == Vector2i(10, 6) and net.jump.is_empty(), [first, at.call(me), net.jump, net.alert])
+	me.c = 6
+	me.r = 5
 	up.queue_free()
 	# The DM's monster: told, never stopped.
 	net.dm = net.device_id()

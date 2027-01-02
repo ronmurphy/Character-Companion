@@ -21,7 +21,7 @@ func _run() -> void:
 	var net = TableNet.get_net(self)
 	net.process_mode = Node.PROCESS_MODE_DISABLED
 	net.save_cb = func(): pass
-	net.ch = {"id": "eri", "identity": {"name": "Eri"}, "state": {}, "maps": []}
+	net.ch = {"id": "eri", "identity": {"name": "Eri"}, "classes": [{"name": "Fighter", "level": 5, "hitDie": 10}], "hp": {"base": 44, "bonus": 0, "override": null}, "speeds": {"walk": 30}, "state": {}, "maps": []}
 	net.role = "host"
 	net.dm = "d9"
 	DirAccess.remove_absolute(TableNet._turn_file())
@@ -35,7 +35,8 @@ func _run() -> void:
 		net.turn = {}
 		net.reaction_used = false
 		net._react_fight = ""
-		net._turn_read = false
+		net._turn_rec = null
+		net._reacted_at = 0
 		net._turn_kept = 0
 	start.call("f1")
 	tick.call()
@@ -46,8 +47,7 @@ func _run() -> void:
 	tu.moved = 15
 	tu["spells"] = [{"lv": 1, "slot": true}]
 	tu["ready_cb"] = func(): pass  # (nothing that can't be written may stop it)
-	net.reaction_used = true
-	net._react_fight = "f1"
+	net.use_reaction(true)
 	var was = tu.from
 	tick.call()
 	tu.erase("ready_cb")
@@ -67,7 +67,7 @@ func _run() -> void:
 	tick.call()
 	# Closed on somebody else's turn: the reaction stays used, the turn after is fresh.
 	net.fight.cur = "g1"
-	net.reaction_used = true
+	net.use_reaction(true)
 	tick.call()
 	restart.call()
 	tick.call()
@@ -75,6 +75,49 @@ func _run() -> void:
 	net.fight.round = 4
 	net.fight.cur = "me"
 	ok("…and back at your turn", net.my_turn().key == "f1:4" and not net.reaction_used)
+	# The DM's Next passes her while the app is closed (or asleep): her turn came, so the reaction is back and the Dodge over.
+	for asleep in [true, false]:
+		start.call("f3" if asleep else "f4")
+		net.my_turn().did = ["Dodge"]
+		net.turn.action = true
+		net.fight.cur = "g1"
+		net.use_reaction(true)
+		tick.call()
+		ok("she dodges, then uses her reaction", net.dodging() and net.reaction_spent(), net.turn)
+		if not asleep:
+			restart.call()
+		net.fight.round = 3  # …her turn of round 3 is passed: the goblin's again
+		tick.call()
+		ok("%s over her next turn: no Dodge, the reaction back" % ("asleep" if asleep else "closed"), not net.dodging() and not net.reaction_spent(), [net.turn, net.reaction_used])
+		net.use_reaction(true)
+		tick.call()
+		ok("…one used after it stays used", net.reaction_spent(), net._reacted_at)
+	# A reaction before her first turn.
+	start.call("f5")
+	net.fight.round = 1
+	net.fight.cur = "g1"
+	net.fight.list.reverse()  # the goblin goes first
+	net.use_reaction(true)
+	tick.call()
+	restart.call()
+	tick.call()
+	ok("a reaction before her first turn: kept too", net.reaction_spent())
+	net.fight.cur = "me"
+	ok("…and back as it begins", net.my_turn().key == "f5:1" and not net.reaction_spent())
+	# The party split: closed with a half-used turn in one fight, opened while the other runs.
+	start.call("f6")
+	net.my_turn().attacks = 1
+	tick.call()
+	var mine: Dictionary = net.fight
+	restart.call()
+	net.fight = {"on": true, "id": "b1", "round": 1, "cur": "g9", "list": [{"id": "g9", "name": "Orc", "dev": "", "init": 5, "tie": 10, "conds": []}]}
+	tick.call()
+	ok("the other fight runs: nothing comes back in it", net.turn.is_empty(), net.turn)
+	net.fight = mine
+	ok("…her own again: the attack is still spent", int(net.my_turn().attacks) == 1, net.turn)
+	start.call("f1")
+	net.fight.round = 4
+	net.turn = {}
 	# Not another's.
 	net.my_turn().attacks = 1
 	tick.call()
